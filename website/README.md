@@ -17,17 +17,18 @@ Open http://127.0.0.1:8788. There is no frontend build step or framework runtime
 
 ## Deployment
 
+Merging to `main` deploys the site. When a merge touches `website/**`, the `Website` workflow validates the site and then its `deploy` job runs `wrangler deploy` for the merged commit. Pull requests and other branches are validated only; they never deploy and never receive the Cloudflare token. To redeploy without a change, run the `Website` workflow manually on `main`.
+
+The deploy job uses the `website` GitHub environment, which holds one secret, `CLOUDFLARE_API_TOKEN`. Keep the environment restricted to the `main` branch. Create the token from Cloudflare’s “Edit Cloudflare Workers” template, limited to the SHE BASH LLC account and the `runskiff.com` zone, and rotate it there. `wrangler.jsonc` pins the account, Worker name, and custom domain, so the token is the only credential the job needs. Cloudflare manages DNS and TLS for the Worker custom domain. No Cloudflare credentials are stored in this repository or passed to browser code.
+
+Each deployment’s message is the commit it was built from. Use Cloudflare’s deployment history to roll back to a known version if needed, then revert the change on `main` so the next merge does not redeploy it.
+
+Do not deploy feature branches to production by hand. For a local check before opening a pull request:
+
 ```sh
-npx wrangler login
-npx wrangler whoami
 npm run check
 npm run deploy:check
-npm run deploy
 ```
-
-Verify the account is SHE BASH LLC before deploying. `wrangler.jsonc` pins the account, Worker name, and custom domain. Cloudflare manages DNS and TLS for the Worker custom domain. No Cloudflare credentials are stored in this repository or passed to browser code. The website validation workflow does not deploy or access account credentials.
-
-For a change after launch, validate and review it before running the deploy command. Use Cloudflare’s deployment history to roll back to a known version if needed.
 
 ## Downloads and privacy
 

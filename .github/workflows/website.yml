@@ -38,3 +38,42 @@ jobs:
       - run: npm run deploy:check
         env:
           WRANGLER_SEND_METRICS: "false"
+
+  deploy:
+    name: Deploy website
+    # Only main is ever deployed: a merge that touches the site, or a manual
+    # run of this workflow on main. Pull requests never reach this job, so
+    # they never see the Cloudflare token.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: website
+      url: https://runskiff.com
+    concurrency:
+      group: website-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - name: Deploy to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::The website environment has no CLOUDFLARE_API_TOKEN secret. See website/README.md."
+            exit 1
+          fi
+          npx wrangler deploy --message "$GITHUB_SHA"
