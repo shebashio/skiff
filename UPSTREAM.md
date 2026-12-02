@@ -25,7 +25,7 @@ The timeline, in UTC:
 - November 18, 04:53–04:54: the proposal is added to Kiri's 0.3.0 milestone
   (“share containers and pods through Tailscale or a Cloudflare Tunnel, as
   well as Kiri Share”) and labelled `status: planned`.
-- November 19, 05:21: Kiri's [roadmap](https://github.com/libracoder/kiri/blob/main/ROADMAP.md)
+- November 19, 05:21: Kiri's [roadmap](https://github.com/libracoder/kiri/blob/3f541cf251b874f86ee55b67fe4d745ec469e1ce/ROADMAP.md)
   is merged, listing Cloudflare Tunnel sharing with your own domain for 0.3.0.
 - November 30, 01:32: Kiri 0.3.0 is released without it. The feature is still
   listed on the roadmap.

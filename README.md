@@ -34,8 +34,8 @@ let end users control the hosting and base domains of their public endpoints.
 The maintainer explained that “sharing already goes through Kiri Share” and
 “Cloudflare Tunnel sharing isn't planned.” Within a day the maintainer
 reconsidered, labelled the proposal planned, and put Cloudflare Tunnel sharing
-on Kiri's 0.3.0 roadmap. Kiri 0.3.0 was released on November 30, 2026 without
-it; as of December 2, 2026, our draft pull request remains closed. Skiff
+on Kiri's 0.3.0 roadmap. Kiri 0.3.0 was released on November 30, 2026 (UTC)
+without it; as of December 2, 2026, our draft pull request remains closed. Skiff
 continues independently because user-controlled sharing infrastructure is the
 product here, not a roadmap item.
 [Read the proposal, the full timeline, and code attribution](UPSTREAM.md).
