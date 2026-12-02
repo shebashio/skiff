@@ -27,4 +27,5 @@ stay local unless a compatible relay has been configured and reporting is
 explicitly requested or enabled.
 
 See [Why Skiff exists](../UPSTREAM.md) for the sharing-hosting decision that
-led to the fork and the upstream maintainer's response.
+led to the fork, the upstream maintainer's responses, and upstream's later
+plan to add the feature.
