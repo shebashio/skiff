@@ -58,8 +58,13 @@ jobs:
       run:
         working-directory: website
     steps:
+      # Always publish the current tip of main, not the commit that started
+      # this run. Deploys run one at a time, so each one checks out a tip at
+      # least as new as the last: a slow or re-run older run can't put an
+      # older site back.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -67,6 +72,8 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
       - run: npm ci
+      # The tip may be newer than the commit this run validated.
+      - run: npm run check
       - name: Deploy to Cloudflare Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -76,4 +83,4 @@ jobs:
             echo "::error::The website environment has no CLOUDFLARE_API_TOKEN secret. See website/README.md."
             exit 1
           fi
-          npx wrangler deploy --message "$GITHUB_SHA"
+          npx wrangler deploy --message "$(git rev-parse HEAD)"
