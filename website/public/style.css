@@ -817,8 +817,10 @@ em {
   background:
     radial-gradient(ellipse at 90% 0, #4ce5c108, transparent 55%), #0b1418;
 }
-.independence .section-intro > p {
-  max-width: 345px;
+@media (min-width: 1101px) {
+  .independence .section-intro > p {
+    max-width: 345px;
+  }
 }
 .comparison-grid {
   display: grid;
@@ -2249,8 +2251,8 @@ dialog > p:not(.eyebrow) {
     order: 3;
     background: none;
     border: 0;
-    width: 30px;
-    height: 35px;
+    width: 36px;
+    height: 44px;
     padding: 5px;
   }
   .menu-toggle span {
@@ -2761,11 +2763,14 @@ dialog > p:not(.eyebrow) {
   .sharing-copy > p:not(.eyebrow),
   .workflow-copy > p:not(.eyebrow),
   .platform-panel > div > p,
-  .faq-list details > p {
+  .faq-list details > p,
+  .comparison-card dl > div,
+  .fork-story-copy {
     font-size: 14px;
   }
   .sharing-steps p,
-  .download-notice {
+  .download-notice,
+  .comparison-context {
     font-size: 12px;
   }
   .sharing-steps strong,
@@ -2775,10 +2780,6 @@ dialog > p:not(.eyebrow) {
   .sharing-note p,
   #domain-help {
     font-size: 11px;
-  }
-  .menu-toggle {
-    width: 36px;
-    height: 44px;
   }
 }
 @media (max-width: 520px) {

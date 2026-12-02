@@ -146,7 +146,7 @@
           <p class="hero-description">
             A lightweight container runtime with familiar Docker tools and
             public links on infrastructure you control. Your dev environment
-            shouldn’t double as somebody else’s cloud funnel.
+            shouldn’t depend on somebody else’s cloud account.
           </p>
           <div class="hero-actions">
             <a class="button primary" href="#download"
@@ -508,15 +508,16 @@
                 <div class="skiff-choice">
                   <dt>Skiff</dt>
                   <dd>
-                    Use your own Cloudflare-managed domain. Skiff handles the
-                    tunnel and DNS setup.
+                    Use your own Cloudflare-managed domain; Skiff handles the
+                    tunnel and DNS setup. Without a domain, temporary links get
+                    a random <code>trycloudflare.com</code> name.
                   </dd>
                 </div>
               </dl>
             </article>
             <article class="comparison-card">
               <p class="comparison-number">03 / THE RULEBOOK</p>
-              <h3>Skip the runtime’s velvet rope.</h3>
+              <h3>No sharing plan to manage.</h3>
               <dl>
                 <div>
                   <dt>Kiri Share</dt>
@@ -529,7 +530,10 @@
                   <dt>Skiff</dt>
                   <dd>
                     No Skiff sharing plan or Skiff visitor gate. Cloudflare’s
-                    service limits and terms still apply.
+                    limits and terms still apply: temporary Quick Tunnels are
+                    for testing and development, allow 200 in-flight requests,
+                    don’t support Server-Sent Events, have no uptime guarantee,
+                    and get a new hostname each time.
                   </dd>
                 </div>
               </dl>
@@ -558,14 +562,24 @@
           <div class="comparison-context">
             <p>
               Both projects run local containers without a cloud account. This
-              comparison is about their built-in public sharing. Skiff is in
-              early development, and Cloudflare sharing requires
-              <code>cloudflared</code>.
+              comparison is about their documented, built-in public sharing. It
+              does not claim that Kiri charges for sharing or that its roadmap
+              cannot change. Skiff is in early development, and Cloudflare
+              sharing requires <code>cloudflared</code>.
             </p>
             <p>
-              Checked November 18, 2026 against
-              <a href="https://docs.runkiri.com/share/">Kiri Share</a>,
-              <a href="https://docs.runkiri.com/kiri-cloud/">Kiri Cloud</a>, and
+              Checked December 2, 2026 against
+              <a href="https://docs.runkiri.com/share/" rel="noreferrer"
+                >Kiri Share</a
+              >,
+              <a href="https://docs.runkiri.com/kiri-cloud/" rel="noreferrer"
+                >Kiri Cloud</a
+              >,
+              <a
+                href="https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/"
+                rel="noreferrer"
+                >Cloudflare’s Quick Tunnels limits</a
+              >, and
               <a
                 href="https://github.com/shebashio/skiff/blob/main/docs/cloudflare-sharing.md"
                 >Skiff’s sharing guide</a
@@ -576,7 +590,7 @@
             <div>
               <p class="eyebrow">THE FORK, WITH RECEIPTS</p>
               <h3 id="fork-story-title">
-                We asked for a choice.<br />Then shipped one.
+                We asked for a choice.<br />Then built one.
               </h3>
             </div>
             <div class="fork-story-copy">
@@ -585,19 +599,25 @@
                 hosting and domains. The maintainer
                 <a
                   href="https://github.com/libracoder/kiri/pull/486#issuecomment-6955898130"
-                  >initially declined it in favor of Kiri Share</a
-                >. That decision started Skiff.
+                  >initially declined it</a
+                >, citing a focus on the container engine and Kiri Share. That
+                decision started Skiff.
               </p>
               <p>
-                They later
+                Within a day they reconsidered,
                 <a
                   href="https://github.com/libracoder/kiri/pull/486#issuecomment-6968656134"
-                  >called it “a nice feature.”</a
+                  >called it “a nice feature,”</a
                 >
-                Credit for reconsidering. As of November 18, the proposal
-                remains closed and unmerged. We’re continuing independently:
-                control over sharing belongs in the product, not on a
-                maybe-later list.
+                and put Cloudflare Tunnel sharing on
+                <a
+                  href="https://github.com/libracoder/kiri/blob/main/ROADMAP.md"
+                  >Kiri’s 0.3.0 roadmap</a
+                >. Credit where due. As of December 2, 2026, it hasn’t shipped:
+                Kiri 0.3.0 went out on November 30 without it, and our draft
+                pull request remains closed. We’re continuing independently
+                because for Skiff, control over sharing is the product, not a
+                roadmap item.
               </p>
               <a
                 class="text-link"
@@ -981,9 +1001,11 @@ skiff share 8080</code></pre>
             <p>
               Skiff began after Kiri’s maintainer declined our optional
               Cloudflare Tunnel integration for user-controlled hosting and
-              domains. The maintainer later expressed interest; our proposal
-              remains closed and unmerged as of November 18, 2026. Skiff
-              continues independently with that control built in, while
+              domains. Within a day the maintainer reconsidered and put the
+              feature on Kiri’s 0.3.0 roadmap. Kiri 0.3.0 was released on
+              November 30, 2026 without it, and as of December 2, 2026 our draft
+              pull request remains closed. Skiff continues independently because
+              that control is the product here, not a roadmap item, while
               retaining upstream’s Apache-2.0 attribution.
               <a href="#why-skiff">See the comparison and the full story.</a>
             </p>
@@ -1029,9 +1051,9 @@ skiff share 8080</code></pre>
         ><span>Made for people who build.</span>
       </div>
       <p class="trademark">
-        Skiff is an independent open-source project. Docker and Cloudflare are
-        trademarks of their respective owners; no affiliation or endorsement is
-        implied.
+        Skiff is an independent open-source project. Docker, Cloudflare, Kiri,
+        Kiri Share, and Kiri Cloud are names or trademarks of their respective
+        owners; no affiliation or endorsement is implied.
       </p>
     </footer>
     <dialog id="privacy-dialog" aria-labelledby="privacy-title">
@@ -1055,8 +1077,8 @@ skiff share 8080</code></pre>
         they are not submitted or saved.
       </p>
       <p>
-        Links to GitHub and Cloudflare take you to their services, where their
-        privacy policies apply.
+        Links to GitHub, Cloudflare’s documentation, and Kiri’s documentation
+        take you to their sites, where their privacy policies apply.
       </p>
     </dialog>
     <div class="toast" role="status" aria-live="polite" id="toast"></div>

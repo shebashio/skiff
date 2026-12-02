@@ -13,7 +13,7 @@ npm run dev
 
 Open http://127.0.0.1:8788. There is no frontend build step or framework runtime: HTML, CSS, and two small JavaScript modules are served directly. Fonts and artwork are local. The product window and domain form are labeled illustrations, not connections to a running engine or Cloudflare account.
 
-`npm run check` verifies local assets, anchors and ARIA references, social image dimensions, domain validation, and trusted release artifact selection. It does not replace browser testing. Check the product tabs, domain validation, command copy, platform selectors, mobile menu, FAQ, and privacy dialog when making changes. Test widths of 320, 390, 768, and 1280 pixels and keyboard-only navigation.
+`npm run check` verifies local assets, anchors and ARIA references, social image dimensions, domain validation, and trusted release artifact selection. It does not replace browser testing. Check the product tabs, domain validation, command copy, platform selectors, mobile menu, FAQ, and privacy dialog when making changes. Test widths of 320, 390, 600, 768, and 1280 pixels and keyboard-only navigation.
 
 ## Deployment
 

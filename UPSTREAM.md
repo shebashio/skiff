@@ -16,10 +16,25 @@ also states that Kiri is focusing on its container engine.
 
 That initial decision prompted this fork. The maintainer later
 [reconsidered](https://github.com/libracoder/kiri/pull/486#issuecomment-6968656134),
-writing, “On second thought, this is a nice feature.” As of November 18, 2026,
-the proposal remains closed and unmerged. We welcome the change in tone;
-our reason for continuing independently is to make user-controlled sharing
-infrastructure a core product commitment.
+writing, “On second thought, this is a nice feature,” and then planned it.
+The timeline, in UTC:
+
+- November 17, 2026, 17:31 and 17:36: the proposal and the draft pull request
+  are declined and closed.
+- November 18, 04:02: “On second thought, this is a nice feature.”
+- November 18, 04:53–04:54: the proposal is added to Kiri's 0.3.0 milestone
+  (“share containers and pods through Tailscale or a Cloudflare Tunnel, as
+  well as Kiri Share”) and labelled `status: planned`.
+- November 19, 05:21: Kiri's [roadmap](https://github.com/libracoder/kiri/blob/main/ROADMAP.md)
+  is merged, listing Cloudflare Tunnel sharing with your own domain for 0.3.0.
+- November 30, 01:32: Kiri 0.3.0 is released without it. The feature is still
+  listed on the roadmap.
+
+As of December 2, 2026, the proposal is closed, labelled planned, and
+unshipped, and our draft pull request remains closed and unmerged. That is a
+change of plan upstream, not only of tone, and we welcome it. Our reason for
+continuing independently is that for Skiff, user-controlled sharing
+infrastructure is the product, not a roadmap item.
 
 Skiff continues the work as an independent
 application, with Cloudflare sharing enabled by default and no dependency on
@@ -27,7 +42,7 @@ Kiri's hosted sharing, update, or diagnostics services.
 
 ## The sharing comparison
 
-As documented on November 18, 2026, [Kiri Share](https://docs.runkiri.com/share/)
+As documented on December 2, 2026, [Kiri Share](https://docs.runkiri.com/share/)
 requires a Kiri Cloud account, serves addresses under `runkiri.cloud`, and
 routes public traffic through Kiri's edge. Sharing plans set concurrent-link,
 speed, monthly-transfer, and reserved-name limits; some plans show a Kiri Cloud
@@ -37,12 +52,18 @@ also describes a forthcoming browser app for managing that account.
 [Skiff's default sharing](docs/cloudflare-sharing.md) uses Cloudflare directly:
 temporary Quick Tunnels without an account, or tunnels and DNS in the user's
 Cloudflare account under their own domain. No hosted Skiff account or Skiff
-sharing plan is required. Cloudflare's limits and terms still apply. Both
-projects support local containers without a cloud account.
+sharing plan is required. Cloudflare's limits and terms still apply:
+[Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+are for testing and development, allow 200 in-flight requests, do not support
+Server-Sent Events, have no uptime guarantee, and get a new
+`trycloudflare.com` hostname each time. Both projects support local containers
+without a cloud account.
 
 This comparison concerns the documented sharing products, not Kiri's license
 or its maintainer's private intentions. It does not assert that Kiri currently
-charges for sharing or that its roadmap cannot change.
+charges for sharing. Kiri's roadmap has already changed once since the fork,
+as the timeline above shows, and it may change again; we will update this page
+when Cloudflare Tunnel sharing ships upstream.
 
 ## Code provenance
 
