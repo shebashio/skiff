@@ -68,9 +68,12 @@ nginx_up() { for _ in $(seq 50); do $D exec "$1" wget -qO- -T 1 http://127.0.0.1
 # the user's: cleanup removes only what the suite made.
 KEEP_C=" $($D ps -aq --no-trunc | tr '\n' ' ') "
 KEEP_N=" $($D network ls -q --no-trunc --filter type=custom 2>/dev/null | tr '\n' ' ') "
+KEEP_V=" $($D volume ls -q 2>/dev/null | tr '\n' ' ') "
 cleanup() {
   for c in $($D ps -aq --no-trunc); do [[ "$KEEP_C" == *" $c "* ]] || $D rm -f "$c" >/dev/null 2>&1; done
   for n in $($D network ls -q --no-trunc --filter type=custom 2>/dev/null); do [[ "$KEEP_N" == *" $n "* ]] || $D network rm "$n" >/dev/null 2>&1; done
+  # Removing a container keeps its anonymous volumes: those it left go too.
+  for v in $($D volume ls -q --filter dangling=true 2>/dev/null); do [[ "$KEEP_V" == *" $v "* ]] || $D volume rm "$v" >/dev/null 2>&1; done
 }
 
 cleanup
@@ -183,17 +186,17 @@ code tty-exit-code 5 bash -c "(sleep 1; printf 'exit 5\n') | script -q /dev/null
 if [ "${SLOW:-0}" = 1 ]; then
   hung=0 wrong=0 out=$(mktemp)
   for _ in $(seq 300); do
-    echo in | $D run -i --rm --name e2e-stdin-end alpine cat >"$out" 2>&1 &
+    echo in | $D run -i --rm --name e2e-stdin-end-$$ alpine cat >"$out" 2>&1 &
     p=$!
     for _ in $(seq 150); do kill -0 $p 2>/dev/null || break; sleep 0.1; done
     if kill -0 $p 2>/dev/null; then
       hung=$((hung + 1))
       kill -9 $p
       wait $p 2>/dev/null
-      $D rm -f e2e-stdin-end >/dev/null 2>&1
+      $D rm -f e2e-stdin-end-$$ >/dev/null 2>&1
     elif ! wait $p || [ "$(cat "$out")" != in ]; then
       wrong=$((wrong + 1))
-      $D rm -f e2e-stdin-end >/dev/null 2>&1
+      $D rm -f e2e-stdin-end-$$ >/dev/null 2>&1
     fi
   done
   rm -f "$out"
@@ -248,7 +251,7 @@ code rm-with-restart-refused 125 $D run --rm --restart always alpine true
 # (the file it wrote on the first run is still there on the second):
 # the layer is sent again, not "layer ... is not unpacked". busybox's single
 # layer is the one with bin/busybox and no alpine-release.
-t start-restores-layer "KEPT AGAIN" bash -c "$D rm -f relayer >/dev/null 2>&1; $D run --name relayer busybox:1.36 sh -c '[ -e /kept ] && echo AGAIN >> /kept || echo KEPT > /kept' && $D run --rm --privileged alpine sh -c 'mkdir -p /m && mount -t ext4 /dev/vda /m && for d in /m/layers/*/; do [ -e \$d/bin/busybox ] && [ ! -e \$d/etc/alpine-release ] && rm -rf \$d \${d%/}.done; done; umount /m' && $D start -a relayer >/dev/null && $D cp relayer:/kept - | tar -xO | tr '\\n' ' '; $D rm -f relayer >/dev/null"
+t start-restores-layer "KEPT AGAIN" bash -c "$D run --name e2e-relayer-$$ busybox:1.36 sh -c '[ -e /kept ] && echo AGAIN >> /kept || echo KEPT > /kept' && $D run --rm --privileged alpine sh -c 'mkdir -p /m && mount -t ext4 /dev/vda /m && for d in /m/layers/*/; do [ -e \$d/bin/busybox ] && [ ! -e \$d/etc/alpine-release ] && rm -rf \$d \${d%/}.done; done; umount /m' && $D start -a e2e-relayer-$$ >/dev/null && $D cp e2e-relayer-$$:/kept - | tar -xO | tr '\\n' ' '; $D rm -f e2e-relayer-$$ >/dev/null"
 
 section "engine Stop and Start"
 # Skiff's Stop is the engine's stop, not the user's, as stopping Docker's
@@ -620,10 +623,10 @@ t bind-read-replaced "misses=0 last=new" bash -c "mkdir -p $BIND/swap && echo ol
 # container, as one made there does: file watchers (Vite, webpack, nodemon)
 # pick up saves made in an editor on the Mac. inotifyd prints n (created),
 # c (modified), w (closed after writing) and d (deleted), each once here.
-t bind-inotify "n f c f w f d f d old" bash -c "mkdir -p $BIND/watched && echo o > $BIND/watched/old && $D rm -f watcher >/dev/null 2>&1; $D run -d --name watcher -v $BIND/watched:/w alpine inotifyd - /w:ncwd >/dev/null && sleep 2 && echo a > $BIND/watched/f && sleep 1 && echo b >> $BIND/watched/f && sleep 1 && rm $BIND/watched/f && sleep 1 && rm $BIND/watched/old && sleep 1.5; $D logs watcher 2>&1 | awk '{print \$1, \$3}' | awk '!(\$0 in s) {s[\$0]; printf \"%s \", \$0}'; $D rm -f watcher >/dev/null; rm -rf $BIND/watched"
+t bind-inotify "n f c f w f d f d old" bash -c "mkdir -p $BIND/watched && echo o > $BIND/watched/old && id=\$($D run -d -v $BIND/watched:/w alpine inotifyd - /w:ncwd) && sleep 2 && echo a > $BIND/watched/f && sleep 1 && echo b >> $BIND/watched/f && sleep 1 && rm $BIND/watched/f && sleep 1 && rm $BIND/watched/old && sleep 1.5; $D logs \$id 2>&1 | awk '{print \$1, \$3}' | awk '!(\$0 in s) {s[\$0]; printf \"%s \", \$0}'; $D rm -f \$id >/dev/null; rm -rf $BIND/watched"
 # A linked source is followed at every start, as Docker does: re-pointing a
 # `current` release link and restarting mounts the new target.
-t bind-link-repointed "one two one" bash -c "mkdir -p $BIND/rel/r1 $BIND/rel/r2 && echo one > $BIND/rel/r1/v && echo two > $BIND/rel/r2/v && ln -sfn r1 $BIND/rel/current && $D rm -f relink >/dev/null 2>&1; $D run -d --name relink -v $BIND/rel/current:/app alpine sleep 300 >/dev/null && a=\$($D exec relink cat /app/v) && ln -sfn r2 $BIND/rel/current && sleep 1.5 && $D restart -t 0 relink >/dev/null && b=\$($D exec relink cat /app/v) && $D stop -t 0 relink >/dev/null && ln -sfn r1 $BIND/rel/current && sleep 1.5 && $D start relink >/dev/null && c=\$($D exec relink cat /app/v); $D rm -f relink >/dev/null; rm -rf $BIND/rel; echo \$a \$b \$c"
+t bind-link-repointed "one two one" bash -c "mkdir -p $BIND/rel/r1 $BIND/rel/r2 && echo one > $BIND/rel/r1/v && echo two > $BIND/rel/r2/v && ln -sfn r1 $BIND/rel/current && id=\$($D run -d -v $BIND/rel/current:/app alpine sleep 300) && a=\$($D exec \$id cat /app/v) && ln -sfn r2 $BIND/rel/current && sleep 1.5 && $D restart -t 0 \$id >/dev/null && b=\$($D exec \$id cat /app/v) && $D stop -t 0 \$id >/dev/null && ln -sfn r1 $BIND/rel/current && sleep 1.5 && $D start \$id >/dev/null && c=\$($D exec \$id cat /app/v); $D rm -f \$id >/dev/null; rm -rf $BIND/rel; echo \$a \$b \$c"
 t vol-persist "kept" bash -c "$D run --rm -v tvol:/v alpine sh -c 'echo kept > /v/f' && $D run --rm -v tvol:/v alpine cat /v/f"
 t vol-ls "tvol" $D volume ls
 t vol-inspect "/var/lib/skiff/volumes/tvol/_data" $D volume inspect -f '{{.Mountpoint}}' tvol
@@ -932,7 +935,7 @@ t commit-env "SKIFF=1" $D run --rm skiff-test/committed:1 env
 t commit-whiteout "gone" bash -c "$D run --rm skiff-test/committed:1 sh -c 'test -e /etc/motd || echo gone'"
 # A renamed directory survives a commit, and a copy straight before a start
 # mounts the upper dir twice in a row (overlayfs index, redirect_dir, #227).
-t commit-renamed-dir "kept" bash -c "$D rm -f renamed >/dev/null 2>&1; $D run --name renamed alpine mv /etc/apk /etc/apk2; $D commit renamed skiff-test/renamed:1 >/dev/null; $D rm -f renamed >/dev/null; $D run --rm skiff-test/renamed:1 sh -c 'test -f /etc/apk2/repositories && echo kept'"
+t commit-renamed-dir "kept" bash -c "$D run --name e2e-renamed-$$ alpine mv /etc/apk /etc/apk2; $D commit e2e-renamed-$$ skiff-test/renamed:1 >/dev/null; $D rm -f e2e-renamed-$$ >/dev/null; $D run --rm skiff-test/renamed:1 sh -c 'test -f /etc/apk2/repositories && echo kept'"
 t cp-then-start "failed 0" bash -c "f=0; for i in 1 2 3 4 5; do id=\$($D create alpine sleep 30); $D cp /etc/hosts \$id:/f >/dev/null 2>&1 || f=\$((f+1)); $D start \$id >/dev/null 2>&1 || f=\$((f+1)); $D rm -f \$id >/dev/null; done; echo failed \$f"
 t history "docker commit" $D history skiff-test/committed:1
 t history-base "<missing>" $D history skiff-test/committed:1
@@ -978,7 +981,7 @@ t system-df-v "VOLUME NAME" $D system df -v
 # Real sizes, measured on the engine's disk: a volume and a container that
 # each hold 20 MiB (it once reported every volume as unknown, every
 # container as 0 and images at their download size).
-t system-df-sizes "SIZES-OK" bash -c "$D rm -f e2e-dfc >/dev/null 2>&1; $D volume rm e2e-dfv >/dev/null 2>&1; $D run --rm -v e2e-dfv:/d alpine sh -c 'head -c 20971520 /dev/urandom > /d/f' && $D run --name e2e-dfc alpine sh -c 'head -c 20971520 /dev/urandom > /f' && curl -s --unix-socket $(printf %q "$SOCK") http://skiff/system/df | python3 -c 'import json,sys; d=json.load(sys.stdin); v=[x[\"UsageData\"][\"Size\"] for x in d[\"Volumes\"] if x[\"Name\"]==\"e2e-dfv\"]; c=[x[\"SizeRw\"] for x in d[\"Containers\"] if \"/e2e-dfc\" in x[\"Names\"]]; i=[x for x in d[\"Images\"] if x[\"Size\"]<=0]; print(\"SIZES-OK\" if v and v[0]>=20971520 and c and c[0]>=20971520 and not i and d[\"LayersSize\"]>0 else (v, c, len(i)))'; $D rm -f e2e-dfc >/dev/null; $D volume rm e2e-dfv >/dev/null"
+t system-df-sizes "SIZES-OK" bash -c "$D run --rm -v e2e-dfv-$$:/d alpine sh -c 'head -c 20971520 /dev/urandom > /d/f' && $D run --name e2e-dfc-$$ alpine sh -c 'head -c 20971520 /dev/urandom > /f' && curl -s --unix-socket $(printf %q "$SOCK") http://skiff/system/df | python3 -c 'import json,sys; d=json.load(sys.stdin); v=[x[\"UsageData\"][\"Size\"] for x in d[\"Volumes\"] if x[\"Name\"]==\"e2e-dfv-$$\"]; c=[x[\"SizeRw\"] for x in d[\"Containers\"] if \"/e2e-dfc-$$\" in x[\"Names\"]]; i=[x for x in d[\"Images\"] if x[\"Size\"]<=0]; print(\"SIZES-OK\" if v and v[0]>=20971520 and c and c[0]>=20971520 and not i and d[\"LayersSize\"]>0 else (v, c, len(i)))'; $D rm -f e2e-dfc-$$ >/dev/null; $D volume rm e2e-dfv-$$ >/dev/null"
 t search "alpine" $D search alpine --limit 3
 t search-official "[OK]" $D search --filter is-official=true alpine --limit 3
 
