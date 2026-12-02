@@ -64,11 +64,14 @@ skip() { SKIP=$((SKIP + 1)); printf '  SKIP %s (%s)\n' "$1" "$2"; }
 ready() { for _ in $(seq 50); do curl -s -m 1 -o /dev/null "$1" && return 0; sleep 0.2; done; return 1; }
 # Waits until the nginx in container $1 serves (it starts a moment after run -d returns).
 nginx_up() { for _ in $(seq 50); do $D exec "$1" wget -qO- -T 1 http://127.0.0.1/ >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
-# The containers and networks that were here before the suite started are
-# the user's: cleanup removes only what the suite made.
-KEEP_C=" $($D ps -aq --no-trunc | tr '\n' ' ') "
-KEEP_N=" $($D network ls -q --no-trunc --filter type=custom 2>/dev/null | tr '\n' ' ') "
-KEEP_V=" $($D volume ls -q 2>/dev/null | tr '\n' ' ') "
+# The containers, networks and volumes that were here before the suite
+# started are the user's: cleanup removes only what the suite made. If any of
+# them can't be listed, stop: an empty list would let cleanup remove them all.
+KEEP_C=$($D ps -aq --no-trunc) && KEEP_N=$($D network ls -q --no-trunc --filter type=custom) && KEEP_V=$($D volume ls -q) ||
+  { echo "e2e: can't list the containers, networks and volumes on context $DOCKER_CONTEXT; stopping so cleanup can't remove them"; exit 1; }
+KEEP_C=" $(tr '\n' ' ' <<<"$KEEP_C") "
+KEEP_N=" $(tr '\n' ' ' <<<"$KEEP_N") "
+KEEP_V=" $(tr '\n' ' ' <<<"$KEEP_V") "
 cleanup() {
   for c in $($D ps -aq --no-trunc); do [[ "$KEEP_C" == *" $c "* ]] || $D rm -f "$c" >/dev/null 2>&1; done
   for n in $($D network ls -q --no-trunc --filter type=custom 2>/dev/null); do [[ "$KEEP_N" == *" $n "* ]] || $D network rm "$n" >/dev/null 2>&1; done
