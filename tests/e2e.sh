@@ -64,19 +64,19 @@ skip() { SKIP=$((SKIP + 1)); printf '  SKIP %s (%s)\n' "$1" "$2"; }
 ready() { for _ in $(seq 50); do curl -s -m 1 -o /dev/null "$1" && return 0; sleep 0.2; done; return 1; }
 # Waits until the nginx in container $1 serves (it starts a moment after run -d returns).
 nginx_up() { for _ in $(seq 50); do $D exec "$1" wget -qO- -T 1 http://127.0.0.1/ >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }
-# The containers, networks and volumes that were here before the suite
-# started are the user's: cleanup removes only what the suite made. If any of
-# them can't be listed, stop: an empty list would let cleanup remove them all.
-KEEP_C=$($D ps -aq --no-trunc) && KEEP_N=$($D network ls -q --no-trunc --filter type=custom) && KEEP_V=$($D volume ls -q) ||
-  { echo "e2e: can't list the containers, networks and volumes on context $DOCKER_CONTEXT; stopping so cleanup can't remove them"; exit 1; }
+# The containers and networks that were here before the suite started are
+# the user's: cleanup removes only what the suite made. If either can't be
+# listed, stop: an empty list would let cleanup remove them all.
+KEEP_C=$($D ps -aq --no-trunc) && KEEP_N=$($D network ls -q --no-trunc --filter type=custom) ||
+  { echo "e2e: can't list the containers and networks on context $DOCKER_CONTEXT; stopping so cleanup can't remove them"; exit 1; }
 KEEP_C=" $(tr '\n' ' ' <<<"$KEEP_C") "
 KEEP_N=" $(tr '\n' ' ' <<<"$KEEP_N") "
-KEEP_V=" $(tr '\n' ' ' <<<"$KEEP_V") "
+# Volumes are never removed by guesswork: a volume that appeared during the
+# run may be someone else's. The suite's containers go with their anonymous
+# volumes (rm -v, compose down -v), and its named volumes are removed by name.
 cleanup() {
-  for c in $($D ps -aq --no-trunc); do [[ "$KEEP_C" == *" $c "* ]] || $D rm -f "$c" >/dev/null 2>&1; done
+  for c in $($D ps -aq --no-trunc); do [[ "$KEEP_C" == *" $c "* ]] || $D rm -fv "$c" >/dev/null 2>&1; done
   for n in $($D network ls -q --no-trunc --filter type=custom 2>/dev/null); do [[ "$KEEP_N" == *" $n "* ]] || $D network rm "$n" >/dev/null 2>&1; done
-  # Removing a container keeps its anonymous volumes: those it left go too.
-  for v in $($D volume ls -q --filter dangling=true 2>/dev/null); do [[ "$KEEP_V" == *" $v "* ]] || $D volume rm "$v" >/dev/null 2>&1; done
 }
 
 cleanup
@@ -211,7 +211,8 @@ $D run -d --name web nginx:alpine >/dev/null
 t ps-running "web" $D ps --format '{{.Names}} {{.Status}}'
 t ps-up "Up" $D ps --format '{{.Status}}'
 t inspect-running "true" $D inspect -f '{{.State.Running}}' web
-t logs "Configuration complete" $D logs web
+# nginx's entrypoint prints this a moment after run -d returns: wait up to 10 s for it.
+t logs "Configuration complete" bash -c "for i in \$(seq 50); do $D logs web 2>&1 | grep -q 'Configuration complete' && break; sleep 0.2; done; $D logs web 2>&1"
 t exec "nginx version" $D exec web nginx -v
 code exec-exit 3 $D exec web sh -c 'exit 3'
 t exec-env "e-val" $D exec -e E=e-val web sh -c 'echo $E'
@@ -334,7 +335,7 @@ $D run -d --name dnsbad --network appnet --sysctl net.ipv4.skiff_no_such_key=1 a
 t dns-failed-start-gone "none" $D run --rm --network appnet alpine sh -c 'nslookup dnsbad 2>&1 | grep -qE "^Address: [0-9.]+$" && echo answered || echo none'
 code network-rm-in-use 1 $D network rm appnet
 code network-dup 1 $D network create appnet
-$D rm -f db svc dnsbad >/dev/null
+$D rm -fv db svc dnsbad >/dev/null
 t network-rm "appnet" $D network rm appnet
 code network-rm-builtin 1 $D network rm bridge
 # A network removed while an --init container runs frees its DNS address
@@ -894,7 +895,7 @@ t pull-no-auth "pull access denied" bash -c "$R logout localhost:5055 >/dev/null
 t push-no-auth "authentication required" bash -c "$R tag alpine localhost:5055/team/alp:2 && $R push localhost:5055/team/alp:2 2>&1"
 # Not pushed, so no RepoDigest: not alpine's from Docker Hub, nor one made up.
 t push-failed-no-digest "[]" $R image inspect localhost:5055/team/alp:2 --format '{{json .RepoDigests}}'
-$D rmi localhost:5055/team/alp:2 >/dev/null 2>&1; $D rm -f reg >/dev/null; rm -rf "$REG"
+$D rmi localhost:5055/team/alp:2 >/dev/null 2>&1; $D rm -fv reg >/dev/null; rm -rf "$REG"
 
 section "limits, stats, top, pause, update"
 $D run -d --name lim --memory 128m --cpus 0.5 --pids-limit 50 --cpu-shares 512 nginx:alpine >/dev/null; sleep 0.5
@@ -957,7 +958,7 @@ t connect-survives-restart "eth1" bash -c "$D restart -t 1 multi >/dev/null && $
 code connect-twice 1 $D network connect nb multi
 t disconnect "no-eth1" bash -c "$D network disconnect nb multi && ($D exec multi ip -o link | grep -q eth1 && echo still || echo no-eth1)"
 t disconnect-dns-gone "bad address" $D run --rm --network nb alpine wget -qO- -T 2 http://web2
-t compose-multi-net "PONG" bash -c "d=\$(mktemp -d); printf 'services:\n  db:\n    image: redis:7-alpine\n    networks: [back]\n  app:\n    image: redis:7-alpine\n    command: sh -c \"sleep 1; redis-cli -h db ping; sleep 30\"\n    networks: [front, back]\nnetworks:\n  front: {}\n  back: {}\n' > \$d/compose.yaml; cd \$d && $D compose -p skiffnet up -d >/dev/null 2>&1; sleep 3; $D compose -p skiffnet logs app; $D compose -p skiffnet down >/dev/null 2>&1; rm -rf \$d"
+t compose-multi-net "PONG" bash -c "d=\$(mktemp -d); printf 'services:\n  db:\n    image: redis:7-alpine\n    networks: [back]\n  app:\n    image: redis:7-alpine\n    command: sh -c \"sleep 1; redis-cli -h db ping; sleep 30\"\n    networks: [front, back]\nnetworks:\n  front: {}\n  back: {}\n' > \$d/compose.yaml; cd \$d && $D compose -p skiffnet up -d >/dev/null 2>&1; sleep 3; $D compose -p skiffnet logs app; $D compose -p skiffnet down -v >/dev/null 2>&1; rm -rf \$d"
 $D rm -f multi >/dev/null; $D network rm na nb >/dev/null
 # Disconnecting leaves a gap in the eth numbers: each network keeps its own
 # interface, a later one takes the free number, and every address goes back.
