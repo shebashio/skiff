@@ -13,7 +13,7 @@ npm run dev
 
 Open http://127.0.0.1:8788. There is no frontend build step or framework runtime: HTML, CSS, and two small JavaScript modules are served directly. Fonts and artwork are local. The product window and domain form are labeled illustrations, not connections to a running engine or Cloudflare account.
 
-`npm run check` verifies local assets, anchors and ARIA references, social image dimensions, domain validation, and trusted release artifact selection. It does not replace browser testing. Check the product tabs, domain validation, command copy, platform selectors, mobile menu, FAQ, and privacy dialog when making changes. Test widths of 320, 390, 768, and 1280 pixels and keyboard-only navigation.
+`npm run check` verifies local assets, anchors and ARIA references, social image dimensions, domain validation, and trusted release artifact selection. It does not replace browser testing. Check the product tabs, domain validation, command copy, platform selectors, mobile menu, FAQ, and privacy dialog when making changes. Test widths of 320, 390, 600, 768, and 1280 pixels and keyboard-only navigation.
 
 ## Deployment
 
@@ -39,6 +39,6 @@ There are no analytics scripts, cookies, forms that send user input, or remote f
 
 ## Copy and attribution
 
-Keep product claims grounded in the code and documentation. Do not publish unmeasured performance comparisons or infer private monetization plans. The independent-project explanation links to `UPSTREAM.md`, including the maintainer’s documented decision not to accept user-controlled Cloudflare sharing. Retain the repository’s Apache-2.0 attribution.
+Keep product claims grounded in the code and documentation. Do not publish unmeasured performance comparisons or infer private monetization plans. The “Why we forked Kiri” section compares documented sharing behavior: accounts, domains, plan limits, and relay dependencies. Recheck its dated claims and source links when updating it. The fork history links to both the initial rejection and the maintainer’s later reconsideration; do not present the rejection as their only response. `UPSTREAM.md` keeps the full context and code provenance. Retain the repository’s Apache-2.0 attribution.
 
 Skiff artwork comes from `brand/`. Manrope and IBM Plex Mono font licenses are included under `public/assets/`. The 1200 × 630 social image source is `scripts/social.svg`; regenerate it with `rsvg-convert scripts/social.svg -o public/assets/social.png`.
