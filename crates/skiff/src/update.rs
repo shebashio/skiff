@@ -670,6 +670,8 @@ mod tests {
         assert_eq!(bundle_version(plist).as_deref(), Some("0.3.1"));
         assert_eq!(bundle_version("<plist><dict><key>CFBundleVersion</key><string>7</string></dict></plist>"), None);
         assert_eq!(bundle_version("<key>CFBundleShortVersionString</key><string></string>"), None);
+        // A pre-release says which one it is (xtask writes the whole version there).
+        assert_eq!(bundle_version("<key>CFBundleShortVersionString</key><string>0.1.0-rc.3</string><key>CFBundleVersion</key><string>0.1.0</string>").as_deref(), Some("0.1.0-rc.3"));
     }
 
     #[test]

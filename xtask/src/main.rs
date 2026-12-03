@@ -789,8 +789,14 @@ fn app(root: &Path, arch: Arch, lite: bool, allow_notarization: bool) -> io::Res
 fn app_mode(root: &Path, arch: Arch, lite: bool, allow_notarization: bool, sandboxed: bool) -> io::Result<PathBuf> {
     host_mode(root, arch, sandboxed)?;
     let version = env!("CARGO_PKG_VERSION");
-    // Info.plist's versions are numbers only: a test build's 0.1.8-dev.42 is 0.1.8 there.
+    // Info.plist's build number is numbers only: a test build's 0.1.8-dev.42 is 0.1.8 there.
     let plain = version.split('-').next().unwrap_or(version);
+    // The version people see says which pre-release it is (0.1.0-rc.3). The
+    // updater checks a download against it (crates/skiff/src/update.rs,
+    // check()): were it 0.1.0 for every candidate, no candidate could be told
+    // from another, and none would install over one. TestFlight takes numbers
+    // only and sets its own (scripts/testflight.py).
+    let shown = if sandboxed { plain } else { version };
     let app = root.join(if sandboxed { "target/testflight/Skiff.app" } else { arch.app_dir(lite) });
     let _ = fs::remove_dir_all(&app);
     let contents = app.join("Contents");
@@ -852,7 +858,7 @@ fn app_mode(root: &Path, arch: Arch, lite: bool, allow_notarization: bool, sandb
   <key>CFBundleExecutable</key><string>skiff</string>
   <key>CFBundleIconFile</key><string>Skiff</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>{plain}</string>
+  <key>CFBundleShortVersionString</key><string>{shown}</string>
   <key>CFBundleVersion</key><string>{plain}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>

@@ -56,6 +56,12 @@ same checks. Each signed release's notes carry it:
 SKIFF_UPDATE_URL=https://github.com/shebashio/skiff/releases/download/v<version>/latest-mac-$(uname -m).json ~/.skiff/bin/skiff update
 ```
 
+It works for a pre-release only because the app's Info.plist now carries the
+whole version (`0.1.0-rc.3`) as `CFBundleShortVersionString`: the updater
+compares that with the version the feed promised, and through 0.1.0-rc.2 it
+was written as `0.1.0` for every candidate, so no candidate could install over
+another. `CFBundleVersion` stays numeric.
+
 Those builds also order versions without regard to pre-releases, and take
 `0.1.0` to be no newer than `0.1.0-rc.2`. The first release after rc.2 must
 therefore be one they see as newer (`0.1.0-rc.3`, or `0.1.1`), or the command
