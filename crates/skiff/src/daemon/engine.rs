@@ -3289,14 +3289,16 @@ impl Engine {
         Ok(())
     }
 
-    /// One `docker stats` sample of a running container.
-    pub fn stats(&self, key: &str) -> Result<(String, String, skiff_proto::ContainerStats), Error> {
+    /// One `docker stats` sample of a container: `None` when it isn't
+    /// running, which is no error (Docker answers with zeros).
+    pub fn stats(&self, key: &str) -> Result<(String, String, Option<skiff_proto::ContainerStats>), Error> {
         let id = self.resolve(key)?;
         let name = self.lock().containers.get(&id).map(|c| c.name.clone()).unwrap_or_default();
         if !self.is_running(&id) {
-            return Err(Error::Conflict(format!("Container {} is not running", &id[..12])));
+            return Ok((id, name, None));
         }
-        Ok((id.clone(), name, self.vm()?.container_stats(&id)?))
+        let sample = self.vm()?.container_stats(&id)?;
+        Ok((id, name, Some(sample)))
     }
 
     /// `docker top`.
