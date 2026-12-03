@@ -44,13 +44,25 @@ pub fn memory_ceiling() -> u64 {
     if let Some(mib) = resources()["memory_mib"].as_u64() {
         return (mib << 20).clamp(1 << 30, physical_memory());
     }
-    (physical_memory() / 2).clamp(2 << 30, 8 << 30)
+    default_memory(physical_memory())
 }
 
-/// The VM's CPUs: `SKIFF_CPUS`, else Settings → Resources, else 2.
+/// Half the host's RAM, from 2 to 8 GiB.
+fn default_memory(host: u64) -> u64 {
+    (host / 2).clamp(2 << 30, 8 << 30)
+}
+
+/// Half the host's CPUs and at least 2 (all of a one-CPU host): builds and
+/// Compose stacks get real parallelism, and the host keeps the other half.
+fn default_cpus(host: usize) -> usize {
+    (host / 2).max(2).min(host.max(1))
+}
+
+/// The VM's CPUs: `SKIFF_CPUS`, else Settings → Resources, else half the
+/// Mac's.
 pub fn vm_cpus() -> usize {
     let max = max_cpus();
-    std::env::var("SKIFF_CPUS").ok().and_then(|v| v.parse().ok()).or_else(|| resources()["cpus"].as_u64().map(|c| c as usize)).unwrap_or(2).clamp(1, max)
+    std::env::var("SKIFF_CPUS").ok().and_then(|v| v.parse().ok()).or_else(|| resources()["cpus"].as_u64().map(|c| c as usize)).unwrap_or_else(|| default_cpus(max)).clamp(1, max)
 }
 
 /// The Mac's CPUs, the most the VM can have.
@@ -5239,5 +5251,19 @@ mod save_speed_tests {
         assert!(saves < unsynced * 8 + Duration::from_millis(500), "{saves:?} for saves against {unsynced:?} unsynced");
         drop(engine);
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod default_tests {
+    #[test]
+    fn the_vm_defaults_follow_the_host() {
+        use super::{default_cpus, default_memory};
+        for (host, cpus) in [(1, 1), (2, 2), (4, 2), (8, 4), (10, 5), (24, 12)] {
+            assert_eq!(default_cpus(host), cpus, "{host} CPUs");
+        }
+        for (host_gib, gib) in [(2u64, 2u64), (8, 4), (16, 8), (32, 8), (192, 8)] {
+            assert_eq!(default_memory(host_gib << 30), gib << 30, "{host_gib} GiB");
+        }
     }
 }
