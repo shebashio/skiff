@@ -598,6 +598,11 @@ tr[data-rowopen] .sel, .sel { cursor: text; -webkit-user-select: text; user-sele
 .kv dd { min-width: 0; overflow-wrap: anywhere; color: color-mix(in srgb, var(--text) 58%, var(--muted)); }
 .kv .mono { font-size: var(--fs-mono); }
 .envs { display: grid; gap: 3px; }
+/* A secret's value stays out of the page until its eye is pressed. */
+.envsec .envval.hid { color: var(--faint); letter-spacing: 1px; user-select: none; }
+.enveye { width: 20px; height: 14px; margin-inline-start: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--faint); display: inline-grid; place-items: center; vertical-align: middle; cursor: pointer; }
+.enveye:hover, .enveye[aria-pressed=true] { color: var(--text); }
+.enveye svg { width: 14px; height: 14px; fill: currentColor; }
 .envhead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font-size: var(--fs-small); color: var(--muted); }
 /* Editing the environment, in place: name and value per row. */
 /* One set of columns for every row (subgrid): the last fits its widest button,
@@ -3256,7 +3261,7 @@ function overview(c, info) {
   const list = cfg.Env || [];
   const env = ui.detail?.env ? envEditor(ui.detail.env)
     : `<div class="envhead"><span>${list.length ? trn(list.length, "{n} variable", "{n} variables") : tr("None")}</span><button class="linkish" data-envedit>${list.length ? tr("Edit") : tr("Add")}</button></div>`
-      + (list.length ? `<div class="envs">${list.map((e) => `<span class="mono">${esc(e)}</span>`).join("")}</div>` : "");
+      + (list.length ? `<div class="envs">${list.map((e) => envLine(e, c.Id)).join("")}</div>` : "");
   const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : "");
   return `<dl class="kv">
     ${row(tr("Image"), `<span class="mono">${esc(cfg.Image || c.Image)}</span>`)}
@@ -4448,6 +4453,28 @@ function imageSize(c) {
    Docker can't change a container's environment; Skiff's engine can: it
    keeps the container and its files, and restarts it if it's running. */
 const envSplit = (e) => { const i = e.indexOf("="); return i < 0 ? [e, ""] : [e.slice(0, i), e.slice(i + 1)]; };
+/* Secrets in an environment (API keys, passwords, a URL with a password in
+   it) are not written into the page: the window is shared on calls and read
+   over shoulders. Each shows dots, always the same number, and an eye that
+   shows the value and hides it again. Told by the name, or by the value's
+   shape; an empty value has nothing to hide. */
+const envSecret = (k, v) => !!v && (secretish(k) || /PASSWD|PASSPHRASE|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE/i.test(k) || /^[a-z][a-z0-9+.-]*:\/\/[^\/\s:@]*:[^\/\s@]+@/i.test(v));
+const ENV_DOTS = "••••••••", envVals = new Map(), envShown = new Set();
+function envLine(e, scope) {
+  const [k, v] = envSplit(e);
+  if (!envSecret(k, v)) return `<span class="mono">${esc(e)}</span>`;
+  const id = `${scope}=${k}`, show = envShown.has(id);
+  envVals.set(id, v);
+  return `<span class="mono envsec">${esc(k)}=<span class="envval${show ? "" : " hid"}">${show ? esc(v) : ENV_DOTS}</span><button class="enveye" data-enveye="${esc(id)}" aria-pressed="${show}" title="${show ? tr("Hide") : tr("Show")}" aria-label="${show ? tr("Hide") : tr("Show")}">${svgOf(show ? "eyeoff" : "eye")}</button></span>`;
+}
+function envEye(b) {
+  const id = b.dataset.enveye, show = !envShown.has(id), val = b.previousElementSibling;
+  if (show) envShown.add(id); else envShown.delete(id);
+  val.textContent = show ? envVals.get(id) ?? "" : ENV_DOTS;
+  val.classList.toggle("hid", !show);
+  b.setAttribute("aria-pressed", show); b.title = show ? tr("Hide") : tr("Show"); b.setAttribute("aria-label", b.title);
+  b.innerHTML = svgOf(show ? "eyeoff" : "eye");
+}
 function envOpen() {
   const d = ui.detail;
   d.env = [...(d.info?.Config?.Env || []).map((e) => { const [k, v] = envSplit(e); return { k, v, ok: k, ov: v }; }), { k: "", v: "" }];
@@ -4458,7 +4485,7 @@ function envEditor(rows) {
   const row = (r, i) => {
     const cls = r.del ? "del" : r.ok == null ? (r.k || r.v ? "new" : "") : r.k !== r.ok || r.v !== r.ov ? "chg" : "";
     const last = i === rows.length - 1 && r.ok == null && !r.k && !r.v;
-    return `<div class="env-r ${cls}" data-envi="${i}"><input class="k" value="${esc(r.k)}" placeholder="NAME" spellcheck="false" aria-label="${tr("Name")}"${r.del ? " disabled" : ""}><input class="v" value="${esc(r.v)}" placeholder="${tr("value")}" spellcheck="false" aria-label="${tr("Value")}"${r.del ? " disabled" : ""}>${last ? "<span></span>" : `<button class="x" data-envx="${i}" title="${r.del ? tr("Keep") : tr("Remove")}">${r.del ? tr("Undo") : "×"}</button>`}</div>`;
+    return `<div class="env-r ${cls}" data-envi="${i}"><input class="k" value="${esc(r.k)}" placeholder="NAME" spellcheck="false" aria-label="${tr("Name")}"${r.del ? " disabled" : ""}><input class="v" type="${envSecret(r.k, r.v) && ui.detail?.envFocus !== i ? "password" : "text"}" value="${esc(r.v)}" placeholder="${tr("value")}" spellcheck="false" autocomplete="off" aria-label="${tr("Value")}"${r.del ? " disabled" : ""}>${last ? "<span></span>" : `<button class="x" data-envx="${i}" title="${r.del ? tr("Keep") : tr("Remove")}">${r.del ? tr("Undo") : "×"}</button>`}</div>`;
   };
   return `<div class="env-ed">${rows.map(row).join("")}</div>
     <div class="env-foot"><span class="hint">${tr("Paste NAME=value lines, or a .env file, into a name.")}</span><span class="chg" id="env-chg">${envNote(rows)}</span>
@@ -5099,7 +5126,7 @@ function layersView(L, plat, words) {
       ${kv(tr("Runs"), esc(run.join(" ")))}${kv(tr("Working dir"), esc(c.workdir || ""))}${kv(tr("User"), esc(c.user || "root"))}
       ${kv(tr("Ports"), esc((c.ports || []).join(", ")))}${kv(tr("Volumes"), esc((c.volumes || []).join(", ")))}
       ${kv(tr("Health check"), esc((c.healthcheck || []).join(" ")))}${kv(tr("Stop signal"), esc(c.stopsignal || ""))}
-      ${kv(tr("Environment"), env.map(esc).join("<br>"))}${kv(tr("Labels"), labels.map(([k, v]) => `${esc(k)}=${esc(v)}`).join("<br>"))}
+      ${kv(tr("Environment"), env.map((e) => envLine(e, im.config_digest || "image")).join("<br>"))}${kv(tr("Labels"), labels.map(([k, v]) => `${esc(k)}=${esc(v)}`).join("<br>"))}
     </div>`;
 }
 
@@ -6919,6 +6946,7 @@ $("content").addEventListener("click", (ev) => {
   else if ((el = t("[data-listenpub]"))) publishListening(el.dataset.listenpub);
   else if ((el = t("[data-open]"))) send("open", { name: el.dataset.open });
   else if ((el = t("[data-ports]"))) openPorts(el.dataset.ports);
+  else if ((el = t("[data-enveye]"))) envEye(el);
   else if (t("[data-envedit]")) envOpen();
   else if (t("[data-envcancel]")) { ui.detail.env = null; render(); }
   else if (t("[data-envapply]")) envApply();
@@ -7779,6 +7807,9 @@ $("content").addEventListener("click", (ev) => {
 });
 $("title").addEventListener("click", (ev) => { if (ev.target.closest("[data-kback]")) { closePod(); render(); } });
 $("content").addEventListener("paste", envPaste);
+// A secret's value in the editor is dots until its field is the one being edited.
+$("content").addEventListener("focusin", (ev) => { const r = ev.target.closest?.(".env-ed [data-envi]"); if (!r || !ui.detail?.env || !ev.target.classList.contains("v")) return; ui.detail.envFocus = +r.dataset.envi; ev.target.type = "text"; });
+$("content").addEventListener("focusout", (ev) => { const r = ev.target.closest?.(".env-ed [data-envi]"), d = ui.detail; if (!r || !d?.env || !ev.target.classList.contains("v")) return; d.envFocus = null; const row = d.env[+r.dataset.envi]; if (row && envSecret(row.k, ev.target.value)) ev.target.type = "password"; });
 $("content").addEventListener("input", (ev) => {
   if (ev.target.closest("[data-envi]")) return envInput(ev);
   if (ev.target.id === "k8s-port") {
