@@ -61,6 +61,30 @@ fn anonymous(name: &str) -> bool {
     name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The containers that remove themselves when they stop (`docker run --rm`):
+/// one-off runs such as a tool's helper, which only exist while they run. A
+/// stopped copy in Skiff would be a container nobody made and nothing removes.
+fn throwaway(ctx: &str, names: &[String]) -> std::collections::HashSet<String> {
+    if names.is_empty() {
+        return Default::default();
+    }
+    let mut args = vec!["inspect", "--type", "container", "--format", r#"{"name":{{json .Name}},"rm":{{json .HostConfig.AutoRemove}}}"#];
+    args.extend(names.iter().map(String::as_str));
+    // One that went away meanwhile fails the command; the lines for the rest are still read.
+    let out = cli().and_then(|mut c| c.arg("--context").arg(ctx).args(&args).stderr(Stdio::null()).output());
+    out.map(|o| self_removing(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
+}
+
+/// `throwaway`'s reading of the inspect lines: the names whose `rm` is true.
+fn self_removing(lines: &str) -> std::collections::HashSet<String> {
+    lines
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["rm"] == true)
+        .filter_map(|v| v["name"].as_str().map(|n| n.trim_start_matches('/').to_owned()))
+        .collect()
+}
+
 /// What the source has, and which of it Skiff already has.
 pub fn inventory(source: &str) -> io::Result<Value> {
     let ctx = known(source)?;
@@ -87,11 +111,14 @@ pub fn inventory(source: &str) -> io::Result<Value> {
         .filter_map(|v| v["Name"].as_str().map(str::to_owned))
         .map(|name| json!({"name": name, "anonymous": anonymous(&name), "have": skiff_volumes.contains(&name)}))
         .collect();
-    let containers: Vec<Value> = json_lines(ctx, &["ps", "-a", "--format", "{{json .}}"])?
+    let listed = json_lines(ctx, &["ps", "-a", "--format", "{{json .}}"])?;
+    let names: Vec<String> = listed.iter().filter_map(|v| v["Names"].as_str().map(str::to_owned)).collect();
+    let skip = throwaway(ctx, &names);
+    let containers: Vec<Value> = listed
         .into_iter()
-        .map(|v| {
+        .filter_map(|v| {
             let name = v["Names"].as_str().unwrap_or("").to_owned();
-            json!({"name": name, "image": v["Image"], "state": v["State"], "have": skiff_containers.contains(&name)})
+            (!skip.contains(&name)).then(|| json!({"name": name, "image": v["Image"], "state": v["State"], "have": skiff_containers.contains(&name)}))
         })
         .collect();
     Ok(json!({"source": ctx, "images": images, "volumes": volumes, "containers": containers}))
@@ -163,6 +190,9 @@ pub fn volume(source: &str, name: &str) -> io::Result<()> {
 pub fn container(source: &str, name: &str) -> io::Result<()> {
     let ctx = known(source)?;
     let info = json_lines(ctx, &["inspect", "--type", "container", "--format", "{{json .}}", name])?.into_iter().next().ok_or_else(|| io::Error::other(format!("{name}: not found in {ctx}")))?;
+    if info["HostConfig"]["AutoRemove"] == true {
+        return Err(io::Error::other(format!("{name} removes itself when it stops (docker run --rm), so there is nothing to keep: run it again in Skiff instead")));
+    }
     let cfg = &info["Config"];
     let image = cfg["Image"].as_str().unwrap_or("").to_owned();
     if json_lines(crate::flavor::CONTEXT.get(), &["image", "inspect", "--format", "{{json .Id}}", &image]).map_or(true, |v| v.is_empty()) {
@@ -325,6 +355,15 @@ pub fn run(args: &[String]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn self_removing_containers_are_not_offered() {
+        let lines = "{\"name\":\"/mcp\",\"rm\":true}\n{\"name\":\"/web\",\"rm\":false}\nnot json\n{\"name\":\"/helper\",\"rm\":true}\n";
+        let mut got: Vec<String> = super::self_removing(lines).into_iter().collect();
+        got.sort();
+        assert_eq!(got, ["helper", "mcp"]);
+        assert!(super::self_removing("").is_empty());
+    }
+
     #[test]
     fn anonymous_volumes() {
         assert!(super::anonymous(&"a1".repeat(32)));

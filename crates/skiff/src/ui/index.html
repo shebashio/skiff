@@ -2555,7 +2555,7 @@ const VM = LINUX ? "Engine" : "Linux VM";
 const shareOn = () => !!(ui.status?.share ?? ui.status?.dev);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const ui = { running: new Set(), launched: new Map(), runWatch: new Map(), need: null, probed: new Map(), probing: new Set(), why: new Map(), startErr: {}, fixed: null, openTab: null, listening: new Map(), starting: new Map(), scans: new Map(), scanf: { sev: "", fix: false, own: false }, view: "containers", vm: "stopped", containers: [], images: [], volumes: [], networks: [], sort: { images: { key: "pulled", desc: true } }, filter: "", suffix: "skiff.localhost", collapsed: new Set(), res: null, resDraft: {}, proxy: null, pxDraft: {}, rports: null, rpDraft: {}, rpAt: 0,
+const ui = { running: new Set(), launched: new Map(), runWatch: new Map(), need: null, probed: new Map(), probing: new Set(), why: new Map(), startErr: {}, fixed: null, openTab: null, listening: new Map(), starting: new Map(), stopping: new Map(), scans: new Map(), scanf: { sev: "", fix: false, own: false }, view: "containers", vm: "stopped", containers: [], images: [], volumes: [], networks: [], sort: { images: { key: "pulled", desc: true } }, filter: "", suffix: "skiff.localhost", collapsed: new Set(), res: null, resDraft: {}, proxy: null, pxDraft: {}, rports: null, rpDraft: {}, rpAt: 0,
   imp: { sources: null, source: null, inv: null, picked: { images: new Set(), volumes: new Set(), containers: new Set() }, steps: {}, running: false, summary: "" },
   upd: null, engineStale: null, staleHidden: false,
   // The Builds view: the list, the picked build and its detail, and how its steps show.
@@ -4359,7 +4359,7 @@ function projectAction(project, action) {
   const members = ui.containers.filter((c) => c.Labels?.["com.docker.compose.project"] === project);
   const pick = action === "start" ? members.filter((c) => c.State !== "running" && c.State !== "paused")
     : action === "stop" || action === "restart" ? members.filter((c) => c.State === "running" || c.State === "paused") : members;
-  for (const c of pick) send("container", { action, id: c.Id });
+  for (const c of pick) action === "stop" ? sendStop(c.Id) : send("container", { action, id: c.Id });
 }
 
 function containerRow(c, member = false) {
@@ -4369,6 +4369,8 @@ function containerRow(c, member = false) {
     const domain = c.State === "running" ? localUrl(c, name) : "", reach = domain && c.Ports?.length;
     // Pressed Start: rolls until it's up, then its buttons ease in once.
     const starting = !up && ui.starting.has(c.Id), enter = up && ui.starting.delete(c.Id) ? "enter" : "";
+    // Pressed Stop: rolls until it's down, so a second press can't ask again.
+    const stopping = up && ui.stopping.has(c.Id);
     return `<tr class="row${member ? " member" : ""}${chosen("containers", c)}" data-rowopen="detail" data-key="${c.Id}"${pickAt("containers", c)}>
       ${pickCell("containers", c)}<td><div class="name" data-detail="${c.Id}">${member ? `<span class="tree${member === "last" ? " last" : ""}" aria-hidden="true"></span>` : ""}<div class="tile-wrap">${tile(c.icon, "cube")}${reach ? `<span class="kbadge" title="${tr("Reachable at {addr}", { addr: esc(domain) })}">${KDOT}</span>` : ""}</div><div title="${esc(name)}"><span class="link">${esc(name)}</span>${isSkiffK8s(c) ? `<span class="k8s-mark" title="${tr("Skiff's Kubernetes cluster")}" aria-label="Kubernetes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${K8S_LOGO}"/></svg></span>` : ""}${reach ? `<div class="sub-name"><button class="sub-addr" data-open="${esc(domain)}" title="${tr("Open {addr}", { addr: esc(domain) })}">${esc(domain.replace(/^https?:\/\//, ""))}</button></div>` : `<div class="sub-name"${project && !member ? "" : ` title="${esc(c.Image)}"`}>${esc(project && !member ? project : refLabel(c.Image))}</div>`}</div></div></td>
       <td class="clip col-state">${statusPill(c)}</td>
@@ -4379,7 +4381,8 @@ function containerRow(c, member = false) {
       <td class="actions"><div class="acts-row">
         ${up ? ibtn("restart", tr("Restart"), `data-c="restart" data-id="${c.Id}"`, enter)
           : ibtn("restart", tr("Start it to restart it"), "disabled", "ghost")}
-        ${up ? ibtn("stop", tr("Stop"), `data-c="stop" data-id="${c.Id}"`, `halt ${enter}`)
+        ${stopping ? ibtn("stop", tr("Stopping…"), "disabled", "halt rolling")
+          : up ? ibtn("stop", tr("Stop"), `data-c="stop" data-id="${c.Id}"`, `halt ${enter}`)
           : ibtn("play", starting ? tr("Starting…") : tr("Start"), `data-c="start" data-id="${c.Id}"`, starting ? "go rolling" : "go")}
         ${isSkiffK8s(c) ? ibtn("trash", tr("Kubernetes is managed in Settings → Kubernetes"), "data-ksettings", "locked")
           : ibtn("trash", tr("Remove"), `data-c="remove" data-id="${c.Id}"`, "danger")}
@@ -4674,7 +4677,25 @@ function confirmRemove(title, note, label, go, kind = "danger") {
 }
 
 /* A container action; removing asks first. */
+/* A stop can take its whole grace period (ten seconds by default), and the
+   app runs one command at a time: the row says Stopping… meanwhile, and a
+   stop already asked for isn't asked for again. It lets go when the lists
+   show the container down, when the app says that stop failed (stopfailed,
+   by the container's ID), or after a while if neither comes. Stops asked for
+   together wait their turn, so each time one ends the rest get their whole
+   wait again: the wait is for a stop that is stuck, not one still queued. */
+function stopped(id) { clearTimeout(ui.stopping.get(id)); return ui.stopping.delete(id); }
+function stopWait(id) { clearTimeout(ui.stopping.get(id)); ui.stopping.set(id, setTimeout(() => { if (stopped(id) && ui.view === "containers") render(); }, 30000)); }
+function stopsMoved() { for (const id of ui.stopping.keys()) stopWait(id); }
+function sendStop(id) {
+  if (ui.stopping.has(id)) return;
+  stopWait(id);
+  send("container", { action: "stop", id });
+  if (ui.view === "containers") render();
+}
+
 function containerAction(action, id) {
+  if (action === "stop" && ui.stopping.has(id)) return;
   if (action === "start") {
     // A start that never comes up stops rolling after a while; an error says why.
     clearTimeout(ui.starting.get(id));
@@ -4683,8 +4704,9 @@ function containerAction(action, id) {
   }
   const c = ui.containers.find((x) => x.Id === id), name = c ? cname(c) : short(id);
   // skiff-k8s is Skiff's Kubernetes: stopping or removing it turns Kubernetes off.
-  if (isSkiffK8s(c) && action === "stop") return confirmRemove(tr("Stop Kubernetes?"), tr("{k8s} is Skiff's Kubernetes cluster. Stopping it turns Kubernetes off, and its pods stop until it starts again.", { k8s: "<span class=\"mono\">skiff-k8s</span>" }), tr("Stop"), () => send("container", { action, id }));
+  if (isSkiffK8s(c) && action === "stop") return confirmRemove(tr("Stop Kubernetes?"), tr("{k8s} is Skiff's Kubernetes cluster. Stopping it turns Kubernetes off, and its pods stop until it starts again.", { k8s: "<span class=\"mono\">skiff-k8s</span>" }), tr("Stop"), () => sendStop(id));
   if (isSkiffK8s(c) && action === "remove") return confirmRemove(tr("Remove Kubernetes' container?"), tr("{k8s} is Skiff's Kubernetes cluster. Removing it turns Kubernetes off. The cluster's data stays in the {k8s} volume; Delete cluster in Settings → Kubernetes removes everything.", { k8s: "<span class=\"mono\">skiff-k8s</span>" }), tr("Remove"), () => send("container", { action, id }));
+  if (action === "stop") return sendStop(id);
   if (action !== "remove") return send("container", { action, id });
   const up = c && (c.State === "running" || c.State === "paused");
   confirmRemove(tr("Remove {name}?", { name: esc(name) }), up ? tr("It's stopped and deleted, with its files and unnamed volumes. Named volumes stay.") : tr("It's deleted, with its files and unnamed volumes. Named volumes stay."), tr("Remove"), () => send("container", { action, id }));
@@ -5778,7 +5800,8 @@ function toast(kind, text, op, open, act, why) {
   el.style.setProperty("--life", `${ms}ms`);
   el.innerHTML = `<div class="yard" aria-hidden="true"><i></i><i></i><i class="box"></i><span class="tick">${error ? CROSS : TICK}</span></div>
     <div class="txt"></div><div class="life"></div>`;
-  el.querySelector(".txt").textContent = text;
+  // An error always says something: one that came without words still failed.
+  el.querySelector(".txt").textContent = text || (error ? tr("Something went wrong") : "");
   if (error && op) {
     el.querySelector(".txt").insertAdjacentHTML("beforeend", `<div class="dg-tacts"><button class="lnk" data-tdetails>${tr("Details")}</button><button class="lnk" data-tcopy>${tr("Copy")}</button></div>`);
     el.querySelector("[data-tdetails]").addEventListener("click", () => { el.remove(); detailsDialog(text, op); });
@@ -6707,6 +6730,8 @@ window.skiff = {
         // rest of the builder (its image, its cache volume) in Images and Volumes.
         ui.containers = (e.containers || []).filter((c) => !c.Labels?.["io.skiff.probe"] && !isBuildWorker(c)); oomCheck(); starCheck(); ui.builderImage = (e.images || []).find(isBuilderImage) || null; ui.builderVolume = (e.volumes || []).find(isBuilderVolume) || null;
         ui.images = (e.images || []).filter((i) => !isBuilderImage(i)); ui.volumes = (e.volumes || []).filter((v) => !isBuilderVolume(v)); ui.networks = e.networks || [];
+        // A stop is over once its container is down or gone, whichever page asked for it.
+        { let ended = false; for (const id of [...ui.stopping.keys()]) { const c = ui.containers.find((x) => x.Id === id); if (!c || (c.State !== "running" && c.State !== "paused")) ended = stopped(id) || ended; } if (ended) stopsMoved(); }
         shPublished();
         fixWatch();
         render();
@@ -6861,6 +6886,8 @@ window.skiff = {
         runTipFailed(e.id);
         break;
       }
+      // A stop that failed isn't still stopping: that container gets Stop back, the others wait on.
+      case "stopfailed": if (stopped(e.id)) { stopsMoved(); if (ui.view === "containers") render(); } break;
       case "startfailed": ui.startErr[e.id] = e.error || ""; if (ui.detail?.id === e.id) render(); break;
       case "stats": if (ui.detail?.id === e.id) { e.at = Date.now(); addSample(e); } break;
       case "stats-end": if (ui.detail?.id === e.id) ui.detail.statsOn = false; break;
@@ -8925,7 +8952,7 @@ const LISTS = {
     junk: { state: "failed", label: (n) => tr("Clear {n} failed", { n }), what: "failed containers",
       tip: (xs) => trn(xs.length, "Removes the {n} container that exited with an error, with their files. Named volumes stay.", "Removes the {n} containers that exited with an error, with their files. Named volumes stay.") },
     remove: (c) => send("container", { action: "remove", id: c.Id }),
-    bulk: [["Start", "play", "", (c) => !upC(c), (c) => containerAction("start", c.Id)], ["Stop", "stop", "", upC, (c) => isSkiffK8s(c) ? containerAction("stop", c.Id) : send("container", { action: "stop", id: c.Id })], ["Delete", "trash", "danger", (c) => !isSkiffK8s(c)]],
+    bulk: [["Start", "play", "", (c) => !upC(c), (c) => containerAction("start", c.Id)], ["Stop", "stop", "", upC, (c) => isSkiffK8s(c) ? containerAction("stop", c.Id) : sendStop(c.Id)], ["Delete", "trash", "danger", (c) => !isSkiffK8s(c)]],
   },
   images: {
     all: () => ui.images, key: imgKey, name: imgKey, hit: (i) => match(i.RepoTags?.[0]), noun: "images", size: (i) => i.Size,
