@@ -318,7 +318,12 @@ fn engine(rx: Receiver<Cmd>, tx: Sender<Cmd>) {
                     a @ ("start" | "stop" | "restart" | "pause" | "unpause") => ("POST", format!("/containers/{id}/{a}")),
                     _ => continue,
                 };
-                let result = expect_ok(client::request(method, &path, None));
+                // 304 is the engine's "already so" (a second Stop on a stopped
+                // container, a Start on a running one): nothing failed.
+                let result = match client::request(method, &path, None) {
+                    Ok(r) if r.status == 304 => Ok(()),
+                    r => expect_ok(r),
+                };
                 // Refused to start (a port taken): the container's page says why.
                 if let (Err(e), "start") = (&result, action.as_str()) {
                     emit(serde_json::json!({"type": "startfailed", "id": id, "error": e.to_string()}).to_string());

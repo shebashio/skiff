@@ -106,31 +106,42 @@ fn stats_json(id: &str, name: &str, s: &skiff_proto::ContainerStats, pre: Option
 }
 
 /// `docker stats`: a sample a second while streaming, else one with a
-/// short look back so the CPU figure means something.
+/// short look back so the CPU figure means something. A container that
+/// isn't running answers once with zeros, as Docker does: tools that poll
+/// every container's stats (stopped ones too) are not refused.
 fn stats(req: &Request, engine: &Engine, key: &str, w: &mut UnixStream) -> io::Result<Next> {
     let stream = req.query("stream").is_none_or(|v| v == "1" || v == "true");
     let one_shot = req.flag("one-shot");
     let ceiling = engine.memory().0;
-    let first = match engine.stats(key) {
+    let (id, name, first) = match engine.stats(key) {
         Ok(v) => v,
         Err(e) => return reply(w, Err(e), 200),
     };
+    let Some(a) = first else {
+        let idle = stats_json(&id, &name, &skiff_proto::ContainerStats::default(), None, ceiling);
+        if !stream {
+            return reply(w, Ok(idle), 200);
+        }
+        http::begin_stream(w, 200, "application/json")?;
+        http::chunk(w, format!("{idle}\n").as_bytes())?;
+        http::end(w)?;
+        return Ok(Next::KeepAlive);
+    };
     if !stream {
-        let (id, name, a) = first;
         if one_shot {
             return reply(w, Ok(stats_json(&id, &name, &a, None, ceiling)), 200);
         }
         std::thread::sleep(Duration::from_millis(500));
-        let b = engine.stats(&id).map(|(_, _, s)| s).unwrap_or(a);
+        let b = engine.stats(&id).ok().and_then(|(_, _, s)| s).unwrap_or(a);
         return reply(w, Ok(stats_json(&id, &name, &b, Some(&a), ceiling)), 200);
     }
     http::begin_stream(w, 200, "application/json")?;
-    let (id, name, mut prev) = first;
+    let mut prev = a;
     http::chunk(w, format!("{}\n", stats_json(&id, &name, &prev, None, ceiling)).as_bytes())?;
     loop {
         std::thread::sleep(Duration::from_secs(1));
         // A stopped container ends the stream; a gone client ends the write.
-        let Ok((_, _, now)) = engine.stats(&id) else { break };
+        let Ok((_, _, Some(now))) = engine.stats(&id) else { break };
         http::chunk(w, format!("{}\n", stats_json(&id, &name, &now, Some(&prev), ceiling)).as_bytes())?;
         prev = now;
     }
