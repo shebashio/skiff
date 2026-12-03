@@ -204,24 +204,30 @@ const detectedPlatform = /win/i.test(os)
 selectPlatform($(`[data-platform="${detectedPlatform}"]`));
 
 async function loadReleases() {
+  const api = "https://api.github.com/repos/shebashio/skiff/releases";
+  const options = () => ({
+    signal: AbortSignal.timeout(5000),
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
   try {
-    const response = await fetch(
-      "https://api.github.com/repos/shebashio/skiff/releases?per_page=5",
-      {
-        signal: AbortSignal.timeout(5000),
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      },
-    );
+    // GitHub's own "latest" is the newest final release however many
+    // prereleases follow it. Only when there is none (404) are the most
+    // recent releases listed, to find a release candidate.
+    let response = await fetch(`${api}/latest`, options());
+    const none = response.status === 404;
+    if (none) response = await fetch(`${api}?per_page=5`, options());
     if (!response.ok) throw new Error("Release lookup unavailable");
     const data = await response.json();
-    if (!Array.isArray(data)) throw new Error("Invalid release data");
-    releases = data;
+    if (none ? !Array.isArray(data) : !data || Array.isArray(data))
+      throw new Error("Invalid release data");
+    releases = none ? data : [data];
   } catch {
     releaseCheckFailed = true;
   }
   renderDownload();
 }
+
 // Defer the optional release lookup until the download section approaches the viewport.
 const releaseObserver = new IntersectionObserver(
   (entries) => {
