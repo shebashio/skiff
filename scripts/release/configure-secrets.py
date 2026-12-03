@@ -100,11 +100,12 @@ def release_protection_problems(repository, api=gh_api):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("certificate", type=Path, nargs="?", help="encrypted .p12 containing only the Skiff Developer ID identity")
+    parser.add_argument("api_key", type=Path, nargs="?", help="App Store Connect API key (AuthKey_<key id>.p8) with the Developer role, used for notarization")
     parser.add_argument("--repository", default="shebashio/skiff")
     parser.add_argument("--check", action="store_true", help="only check the release environment and tag ruleset; upload nothing")
     args = parser.parse_args()
-    if not args.check and args.certificate is None:
-        parser.error("the certificate is required unless --check is given")
+    if not args.check and (args.certificate is None or args.api_key is None):
+        parser.error("the certificate and the API key are required unless --check is given")
     # Before any prompt: no secret is uploaded to an unprotected environment.
     problems = release_protection_problems(args.repository)
     if problems:
@@ -130,19 +131,22 @@ def main():
     subject = subprocess.run(["openssl", "x509", "-noout", "-subject"], input=result.stdout, capture_output=True, text=True, check=True).stdout
     if "Developer ID Application:" not in subject:
         parser.error("P12 must contain a Developer ID Application certificate")
-    apple_id = input("Apple account email: ").strip()
-    team_id = input("Apple developer Team ID: ").strip()
-    if not apple_id or not team_id or team_id not in subject:
-        parser.error("account is required and Team ID must match the certificate")
-    notary_password = getpass.getpass("Apple app-specific password: ")
-    if not notary_password:
-        parser.error("app-specific password is required")
+    api_key = args.api_key.read_bytes()
+    if b"-----BEGIN PRIVATE KEY-----" not in api_key or len(api_key) > 4096:
+        parser.error("API key must be the .p8 private key downloaded from App Store Connect")
+    # Apple names the download AuthKey_<key id>.p8.
+    suggested = args.api_key.stem.removeprefix("AuthKey_") if args.api_key.stem.startswith("AuthKey_") else ""
+    key_id = input(f"API key ID [{suggested}]: ").strip() or suggested
+    issuer_id = input("API issuer ID: ").strip()
+    if not key_id or not issuer_id:
+        parser.error("the key ID and issuer ID are required; both are shown beside the key in App Store Connect")
     secrets = {"APPLE_CERTIFICATE_P12_BASE64": base64.b64encode(certificate).decode(),
-               "APPLE_CERTIFICATE_PASSWORD": password, "APPLE_ID": apple_id,
-               "APPLE_TEAM_ID": team_id, "APPLE_APP_SPECIFIC_PASSWORD": notary_password}
+               "APPLE_CERTIFICATE_PASSWORD": password,
+               "APPLE_API_KEY_P8_BASE64": base64.b64encode(api_key).decode(),
+               "APPLE_API_KEY_ID": key_id, "APPLE_API_ISSUER_ID": issuer_id}
     for name, value in secrets.items():
         subprocess.run(["gh", "secret", "set", name, "--repo", args.repository, "--env", "release"], input=value, text=True, check=True)
-    print("Release signing secrets saved. Passwords were passed to gh through stdin, not command arguments.")
+    print("Release signing secrets saved. Each value was passed to gh through stdin, not command arguments.")
 
 
 if __name__ == "__main__":
