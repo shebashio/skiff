@@ -49,6 +49,19 @@ class ReleaseTests(unittest.TestCase):
                 value, name = line.split("  ", 1)
                 self.assertEqual(value, digest(root / name))
 
+    def test_signed_notes_carry_the_update_command_for_earlier_builds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.fixture(root)
+            collect(root, "1.2.3", "shebashio/skiff", "a" * 40, False)
+            self.assertNotIn("SKIFF_UPDATE_URL", (root / "release-notes.md").read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.fixture(root)
+            collect(root, "1.2.3", "shebashio/skiff", "a" * 40, True)
+            self.assertIn("SKIFF_UPDATE_URL=https://github.com/shebashio/skiff/releases/download/v1.2.3/latest-mac-$(uname -m).json ~/.skiff/bin/skiff update",
+                          (root / "release-notes.md").read_text())
+
     def test_prerelease_download_names_survive_github_upload(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

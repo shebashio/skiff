@@ -155,6 +155,9 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       ARCH: ${{ matrix.arch }}
       SKIFF_RELEASE_BASE: https://github.com/${{ github.repository }}/releases/download/v${{ needs.prepare.outputs.version }}
+      # The repository a signed release looks for updates in: this one.
+      # Empty for test builds, which then have no update feed.
+      SKIFF_UPDATE_REPO: ${{ needs.prepare.outputs.release == 'true' && github.repository || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -200,6 +203,23 @@ jobs:
           if [[ "$ARCH" == x86_64 ]]; then app=target/intel/Skiff.app; fi
           tar -cSzf "target/Skiff-$VERSION-$ARCH.tar.gz" -C "$(dirname "$app")" Skiff.app
           python3 scripts/release/test-feed.py "$VERSION" "$ARCH"
+      - name: Check which update feed the app was built with
+        run: |
+          # The feed is compiled in, so a release without it could never be
+          # told about the next one, and a test build must have none. Ask the
+          # binary that was packaged.
+          app=target/Skiff.app
+          if [[ "$ARCH" == x86_64 ]]; then app=target/intel/Skiff.app; fi
+          feed="$("$app/Contents/MacOS/skiff" update --feed)"
+          # A release reads the latest release's feed; a pre-release reads the
+          # list of published releases, to be offered the next candidate too.
+          want="https://github.com/$SKIFF_UPDATE_REPO/releases/latest/download/latest-mac-$ARCH.json"
+          if [[ "$VERSION" == *-* ]]; then want="https://api.github.com/repos/$SKIFF_UPDATE_REPO/releases?per_page=8"; fi
+          if [[ -z "$SKIFF_UPDATE_REPO" ]]; then want=none; fi
+          if [[ "$feed" != "$want" ]]; then
+            echo "::error::this build looks for updates at '$feed', not '$want'"
+            exit 1
+          fi
       - name: Stage macOS downloads
         run: |
           mkdir -p dist

@@ -2,8 +2,13 @@
 //!
 //! The release feed is one small JSON file, `{"version", "url", "sha256"}`
 //! (and optionally `notes`, Markdown for the window's What's new, and
-//! `notes_url`, a github.com/shebashio/skiff page on it), at
-//! `SKIFF_UPDATE_URL`, explicitly configured for a Skiff release channel. The
+//! `notes_url`, a github.com/shebashio/skiff page on it). Where it is read
+//! from (`Feed`): `SKIFF_UPDATE_URL` when set, for a release channel of your
+//! own or a test feed; else, in a signed release for the Mac, the repository
+//! the release was built with (`SKIFF_UPDATE_REPO`, which the release
+//! workflow sets on version tags). A release reads that repository's latest
+//! release; a pre-release reads its newest published release, pre-releases
+//! included. A build from source has neither, and never asks anyone. The
 //! download is checked against the SHA-256, the installed app's own signing
 //! identity, notarization and the version the feed promised before it is
 //! staged beside the app in `.skiff-update/`. Installing swaps the staged app
@@ -41,17 +46,135 @@ pub struct Release {
     pub notes_url: String,
 }
 
-/// `1.2.10` > `1.2.9`; a missing part counts as 0.
+/// `1.2.10` > `1.2.9`; a missing part counts as 0. A pre-release comes
+/// before its release, as semver orders them: `0.1.0` > `0.1.0-rc.2` >
+/// `0.1.0-rc.1`, so a release candidate is offered its release.
 pub fn newer(candidate: &str, current: &str) -> bool {
-    let parts = |v: &str| -> Vec<u64> { v.trim_start_matches('v').split(['.', '-']).map(|p| p.parse().unwrap_or(0)).collect() };
-    let (a, b) = (parts(candidate), parts(current));
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    // The numbers, and what follows the first `-` (build metadata after `+` says nothing about order).
+    fn split(v: &str) -> (Vec<u64>, Option<&str>) {
+        let v = v.trim().trim_start_matches('v');
+        let v = v.split('+').next().unwrap_or(v);
+        let (core, pre) = match v.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (v, None),
+        };
+        (core.split('.').map(|p| p.parse().unwrap_or(0)).collect(), pre)
+    }
+    // Pre-release names part by part: numbers by value and before words, words as text, fewer parts first.
+    fn pre_order(a: &str, b: &str) -> std::cmp::Ordering {
+        let (mut x, mut y) = (a.split('.'), b.split('.'));
+        loop {
+            let order = match (x.next(), y.next()) {
+                (None, None) => return Equal,
+                (None, Some(_)) => return Less,
+                (Some(_), None) => return Greater,
+                (Some(p), Some(q)) => match (p.parse::<u64>(), q.parse::<u64>()) {
+                    (Ok(m), Ok(n)) => m.cmp(&n),
+                    (Ok(_), Err(_)) => Less,
+                    (Err(_), Ok(_)) => Greater,
+                    (Err(_), Err(_)) => p.cmp(q),
+                },
+            };
+            if order != Equal {
+                return order;
+            }
+        }
+    }
+    let ((a, pa), (b, pb)) = (split(candidate), split(current));
     for i in 0..a.len().max(b.len()) {
         let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
         if x != y {
             return x > y;
         }
     }
-    false
+    match (pa, pb) {
+        (None, Some(_)) => true,
+        (Some(p), Some(q)) => pre_order(p, q) == Greater,
+        _ => false,
+    }
+}
+
+/// The repository a release was built to update from, as `owner/name` on
+/// github.com. Only the release workflow sets it, and only on version tags,
+/// so a build from source (and CI's unsigned test builds) has none.
+const BUILT_REPO: Option<&str> = option_env!("SKIFF_UPDATE_REPO");
+
+/// Each Mac's own feed file, named as the release names its downloads.
+const FEED_ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
+
+/// Where a build looks for the newest release.
+#[derive(Debug, PartialEq, Eq)]
+enum Feed {
+    /// `SKIFF_UPDATE_URL`: the feed file's whole address.
+    Url(String),
+    /// A release: the feed file of the repository's latest release, which
+    /// GitHub keeps at one address and which never names a pre-release.
+    Latest(String),
+    /// A pre-release (0.1.0-rc.2): the repository's published releases,
+    /// pre-releases included, so a release candidate is offered the next
+    /// candidate as well as the release. The newest one's feed file is read.
+    Published { list: String, downloads: String },
+}
+
+/// `SKIFF_UPDATE_URL` when set, else the feed for the repository this build
+/// was made with: by `version`, a release's or a pre-release's.
+fn pick_feed(env: Option<&str>, repo: Option<&str>, version: &str, arch: &str) -> Option<Feed> {
+    let set = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+    if let Some(url) = set(env) {
+        return Some(Feed::Url(url));
+    }
+    // owner/name, and nothing that could make another address of it.
+    let repo = set(repo).filter(|r| {
+        let ok = |p: &str| !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
+        matches!(r.split('/').collect::<Vec<_>>().as_slice(), [owner, name] if ok(owner) && ok(name))
+    })?;
+    let releases = format!("https://github.com/{repo}/releases");
+    Some(if version.contains('-') {
+        Feed::Published { list: format!("https://api.github.com/repos/{repo}/releases?per_page=8"), downloads: format!("{releases}/download") }
+    } else {
+        Feed::Latest(format!("{releases}/latest/download/latest-mac-{arch}.json"))
+    })
+}
+
+fn feed() -> Option<Feed> {
+    // The built-in feed is for the Mac's signed app: check() pins the download
+    // to the installed app's signing identity. Nothing else reads it.
+    let repo = if cfg!(target_os = "macos") { BUILT_REPO } else { None };
+    pick_feed(std::env::var("SKIFF_UPDATE_URL").ok().as_deref(), repo, env!("CARGO_PKG_VERSION"), FEED_ARCH)
+}
+
+/// The address this build asks for the newest release, if it has one.
+pub fn feed_url() -> Option<String> {
+    feed().map(|f| match f {
+        Feed::Url(url) | Feed::Latest(url) => url,
+        Feed::Published { list, .. } => list,
+    })
+}
+
+/// A release's tag as the release workflow accepts them (scripts/release/
+/// artifacts.py, `version_of`): `v0.1.0`, `v0.1.0-rc.3`, `v0.2.0-beta.1`.
+/// The tag becomes part of an address, so nothing else passes.
+fn release_tag(tag: &str) -> bool {
+    let Some(v) = tag.strip_prefix('v') else { return false };
+    let (core, pre) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p)));
+    let number = |p: &str| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit());
+    let word = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    core.split('.').count() == 3 && core.split('.').all(number) && pre.is_none_or(|p| p.len() <= 64 && p.split('.').all(word))
+}
+
+/// Of GitHub's list of releases, the tag of the newest published one that is
+/// newer than `current`: drafts and tags the workflow didn't make don't count.
+fn newest_tag(releases: &serde_json::Value, current: &str) -> Option<String> {
+    let mut best: Option<&str> = None;
+    for r in releases.as_array()? {
+        let Some(tag) = r["tag_name"].as_str().filter(|t| release_tag(t)) else { continue };
+        if r["draft"] != false || !newer(tag, best.unwrap_or(current)) {
+            continue;
+        }
+        best = Some(tag);
+    }
+    best.map(str::to_owned)
 }
 
 fn agent() -> ureq::Agent {
@@ -62,11 +185,46 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// "Nothing newer": the release this build already is.
+fn this_release() -> Release {
+    Release { version: env!("CARGO_PKG_VERSION").to_owned(), url: String::new(), sha256: String::new(), notes: String::new(), notes_url: String::new() }
+}
+
+/// A feed file is a few hundred bytes. GitHub's list of releases is about
+/// 55 KB a release (it names every download), and eight are asked for.
+fn get(url: &str) -> Result<Vec<u8>, ureq::Error> {
+    agent().get(url).header("Accept", "application/json").call()?.body_mut().with_config().limit(4 << 20).read_to_vec()
+}
+
+fn read_feed(url: &str, body: &[u8]) -> io::Result<Release> {
+    serde_json::from_slice(body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{url}: {e}")))
+}
+
 pub fn latest() -> io::Result<Release> {
-    let url = std::env::var("SKIFF_UPDATE_URL").ok().filter(|url| !url.trim().is_empty()).ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "This Skiff build has no update feed. Build from source or configure SKIFF_UPDATE_URL for your own release channel."))?;
+    let feed = feed().ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "This Skiff build has no update feed. Build from source or configure SKIFF_UPDATE_URL for your own release channel."))?;
     let release = (|| -> io::Result<Release> {
-        let body = agent().get(&url).call().map_err(io::Error::other)?.body_mut().with_config().limit(64 << 10).read_to_vec().map_err(io::Error::other)?;
-        serde_json::from_slice(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{url}: {e}")))
+        match feed {
+            Feed::Url(url) => read_feed(&url, &get(&url).map_err(io::Error::other)?),
+            Feed::Latest(url) => match get(&url) {
+                // Pre-releases don't count as latest: until a release is
+                // published there is no such file, which means nothing
+                // newer, not that the check failed.
+                Err(ureq::Error::StatusCode(404)) => Ok(this_release()),
+                r => read_feed(&url, &r.map_err(io::Error::other)?),
+            },
+            Feed::Published { list, downloads } => {
+                let body = get(&list).map_err(io::Error::other)?;
+                let releases: serde_json::Value = serde_json::from_slice(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{list}: {e}")))?;
+                let Some(tag) = newest_tag(&releases, env!("CARGO_PKG_VERSION")) else { return Ok(this_release()) };
+                let url = format!("{downloads}/{tag}/latest-mac-{FEED_ARCH}.json");
+                let release = read_feed(&url, &get(&url).map_err(io::Error::other)?)?;
+                // The feed file is that release's own, or it is not believed.
+                if release.version != tag.trim_start_matches('v') {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{url} is for Skiff {}, not {tag}", release.version)));
+                }
+                Ok(release)
+            }
+        }
     })();
     match &release {
         Ok(r) => crate::diag::info!("update check", latest = r.version, current = env!("CARGO_PKG_VERSION")),
@@ -396,6 +554,12 @@ fn has_cpu(head: &[u8], want: u32) -> bool {
 }
 
 pub fn run(args: &[String]) -> io::Result<()> {
+    // `skiff update --feed`: where this build looks, without asking it. The
+    // release workflow reads it to be sure a release was built with its feed.
+    if args.iter().any(|a| a == "--feed") {
+        println!("{}", feed_url().unwrap_or_else(|| "none".to_owned()));
+        return Ok(());
+    }
     crate::distribution::require_desktop("Self-updates; use TestFlight for updates")?;
     if crate::flavor::dev() {
         return Err(io::Error::other(format!("{} doesn't update itself: rebuild it with `cargo xtask app-dev`", crate::flavor::APP)));
@@ -433,7 +597,7 @@ fn bundle_version(plist: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Release, bundle_version, has_cpu, newer, runs_here};
+    use super::{Feed, Release, bundle_version, has_cpu, newer, newest_tag, pick_feed, runs_here};
 
     #[test]
     fn compares_versions() {
@@ -442,6 +606,62 @@ mod tests {
         assert!(newer("v1.0.1", "1.0"));
         assert!(!newer("0.1.0", "0.1.0"));
         assert!(!newer("0.1.0", "0.2.0"));
+    }
+
+    #[test]
+    fn a_pre_release_comes_before_its_release() {
+        assert!(newer("0.1.0", "0.1.0-rc.2"), "a release candidate is offered its release");
+        assert!(!newer("0.1.0-rc.2", "0.1.0"));
+        assert!(newer("0.1.0-rc.3", "0.1.0-rc.2"));
+        assert!(newer("0.1.0-rc.10", "0.1.0-rc.9"), "numbers by value, not as text");
+        assert!(!newer("0.1.0-rc.2", "0.1.0-rc.2"));
+        assert!(newer("0.1.1", "0.1.0-rc.2"));
+        assert!(newer("0.2.0-rc.1", "0.1.5"));
+        assert!(!newer("0.1.5", "0.2.0-rc.1"));
+        assert!(newer("0.1.0-rc.1", "0.1.0-beta.4"), "words as text");
+        assert!(newer("0.1.0-rc.1.1", "0.1.0-rc.1"), "more parts come later");
+        assert!(newer("0.1.8", "0.1.8-dev.42"));
+        assert!(!newer("0.1.0+build.7", "0.1.0"), "build metadata is not order");
+        assert!(newer("v0.1.0", "v0.1.0-rc.2"));
+    }
+
+    #[test]
+    fn picks_the_feed() {
+        const REPO: &str = "shebashio/skiff";
+        const RELEASES: &str = "https://github.com/shebashio/skiff/releases";
+        let latest = |arch: &str| Some(Feed::Latest(format!("{RELEASES}/latest/download/latest-mac-{arch}.json")));
+        // A release follows the latest release, each Mac its own file.
+        assert_eq!(pick_feed(None, Some(REPO), "0.1.0", "arm64"), latest("arm64"));
+        assert_eq!(pick_feed(None, Some(REPO), "0.1.0", "x86_64"), latest("x86_64"));
+        // A pre-release follows every published release, so it hears of the next candidate too.
+        let published = Some(Feed::Published { list: "https://api.github.com/repos/shebashio/skiff/releases?per_page=8".to_owned(), downloads: format!("{RELEASES}/download") });
+        assert_eq!(pick_feed(None, Some(REPO), "0.1.0-rc.3", "arm64"), published);
+        // SKIFF_UPDATE_URL is the whole address, and comes first.
+        assert_eq!(pick_feed(Some("https://example.test/feed.json"), Some(REPO), "0.1.0", "arm64"), Some(Feed::Url("https://example.test/feed.json".to_owned())));
+        assert_eq!(pick_feed(Some("  "), Some(REPO), "0.1.0", "arm64"), latest("arm64"), "an empty variable is not a feed");
+        // A build from source: nothing set, nothing built in.
+        assert_eq!(pick_feed(None, None, "0.1.0", "arm64"), None);
+        assert_eq!(pick_feed(None, Some(""), "0.1.0", "arm64"), None, "CI's test builds pass it empty");
+        for bad in ["skiff", "a/b/c", "a/../b", "evil.test/x?y", "a/b#c", "/skiff", "a/"] {
+            assert_eq!(pick_feed(None, Some(bad), "0.1.0", "arm64"), None, "{bad} is not owner/name");
+        }
+    }
+
+    #[test]
+    fn finds_the_newest_published_release() {
+        let list = |items: &[(&str, bool)]| serde_json::Value::Array(items.iter().map(|(tag, draft)| serde_json::json!({"tag_name": tag, "draft": draft, "prerelease": tag.contains('-')})).collect());
+        // The next candidate, whatever order GitHub lists them in.
+        assert_eq!(newest_tag(&list(&[("v0.1.0-rc.2", false), ("v0.1.0-rc.4", false), ("v0.1.0-rc.3", false)]), "0.1.0-rc.2").as_deref(), Some("v0.1.0-rc.4"));
+        // The release beats every candidate for it.
+        assert_eq!(newest_tag(&list(&[("v0.1.0-rc.4", false), ("v0.1.0", false)]), "0.1.0-rc.2").as_deref(), Some("v0.1.0"));
+        // Nothing newer: only this one, an older one, a draft, or a tag the workflow doesn't make.
+        assert_eq!(newest_tag(&list(&[("v0.1.0-rc.2", false), ("v0.1.0-rc.1", false)]), "0.1.0-rc.2"), None);
+        assert_eq!(newest_tag(&list(&[("v0.1.0-rc.3", true)]), "0.1.0-rc.2"), None, "a draft is not published");
+        assert_eq!(newest_tag(&list(&[("nightly", false), ("v9", false), ("0.2.0", false), ("v0.2.0/../x", false), ("v0.2.0-rc..1", false), ("v0.2.0-rc.1?x", false)]), "0.1.0-rc.2"), None);
+        // Any pre-release name the workflow accepts.
+        assert_eq!(newest_tag(&list(&[("v0.2.0-beta.1", false), ("v0.2.0-alpha.7", false)]), "0.1.0").as_deref(), Some("v0.2.0-beta.1"));
+        assert_eq!(newest_tag(&serde_json::json!({"message": "API rate limit exceeded"}), "0.1.0-rc.2"), None, "not a list");
+        assert_eq!(newest_tag(&serde_json::json!([]), "0.1.0-rc.2"), None);
     }
 
     #[test]

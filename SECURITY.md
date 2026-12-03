@@ -16,7 +16,7 @@ the release notes unless they prefer not to be.
 ## Supported versions
 
 Security fixes currently target the latest main branch. Update your checkout
-and rebuild before reporting; Skiff has no default automatic-update feed.
+and rebuild before reporting; only signed macOS releases check for updates themselves (see RELEASES.md).
 
 ## In scope
 

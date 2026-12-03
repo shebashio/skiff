@@ -67,6 +67,11 @@ pub mod update {
         parts(candidate) > parts(current)
     }
 
+    /// The feed's address, as on the Mac. No Linux build has one built in.
+    pub fn feed_url() -> Option<String> {
+        std::env::var("SKIFF_UPDATE_URL").ok().filter(|url| !url.trim().is_empty())
+    }
+
     pub fn latest() -> io::Result<Release> {
         Err(io::Error::other(BY_APT))
     }
