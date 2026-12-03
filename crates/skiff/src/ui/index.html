@@ -2936,6 +2936,7 @@ const DTABS = [["overview", "Overview"], ["logs", "Logs"], ["terminal", "Termina
 function openDetail(id) {
   const c = ui.containers.find((x) => x.Id === id);
   if (!c) return;
+  envForget();
   closeDetail();
   const name = c.Names[0].replace(/^\//, "");
   ui.detail = { id, name, tab: "overview", info: null, logsOn: false, follow: true, logFilter: "", logLevel: "",
@@ -3027,6 +3028,7 @@ statsEl.addEventListener("mousemove", (ev) => {
 statsEl.addEventListener("mouseleave", () => { statsEl.querySelectorAll(".tip").forEach((t) => t.remove()); statsEl.querySelectorAll(".hair").forEach((l) => l.setAttribute("visibility", "hidden")); });
 
 function closeDetail() {
+  envForget();
   ui.imgd = null;
   if (ui.detail?.logsOn) send("logsstop");
   if (ui.detail?.statsOn) send("statsstop");
@@ -4456,9 +4458,11 @@ const envSplit = (e) => { const i = e.indexOf("="); return i < 0 ? [e, ""] : [e.
 /* Secrets in an environment (API keys, passwords, a URL with a password in
    it) are not written into the page: the window is shared on calls and read
    over shoulders. Each shows dots, always the same number, and an eye that
-   shows the value and hides it again. Told by the name, or by the value's
-   shape; an empty value has nothing to hide. */
-const envSecret = (k, v) => !!v && (secretish(k) || /PASSWD|PASSPHRASE|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE/i.test(k) || /^[a-z][a-z0-9+.-]*:\/\/[^\/\s:@]*:[^\/\s@]+@/i.test(v));
+   shows the value and hides it again. Told by the name in either case
+   (db_password as DB_PASSWORD), or by the value's shape; an empty value has
+   nothing to hide. What was shown is hidden again when its page is left
+   (envForget): opening the container later starts from dots. */
+const envSecret = (k, v) => !!v && (secretish(k.toUpperCase()) || /PASSWD|PASSPHRASE|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE/i.test(k) || /^[a-z][a-z0-9+.-]*:\/\/[^\/\s:@]*:[^\/\s@]+@/i.test(v));
 const ENV_DOTS = "••••••••", envVals = new Map(), envShown = new Set();
 function envLine(e, scope) {
   const [k, v] = envSplit(e);
@@ -4467,6 +4471,7 @@ function envLine(e, scope) {
   envVals.set(id, v);
   return `<span class="mono envsec">${esc(k)}=<span class="envval${show ? "" : " hid"}">${show ? esc(v) : ENV_DOTS}</span><button class="enveye" data-enveye="${esc(id)}" aria-pressed="${show}" title="${show ? tr("Hide") : tr("Show")}" aria-label="${show ? tr("Hide") : tr("Show")}">${svgOf(show ? "eyeoff" : "eye")}</button></span>`;
 }
+function envForget() { envShown.clear(); envVals.clear(); }
 function envEye(b) {
   const id = b.dataset.enveye, show = !envShown.has(id), val = b.previousElementSibling;
   if (show) envShown.add(id); else envShown.delete(id);
@@ -4782,6 +4787,7 @@ function renderImages() {
 
 // An image's page: Images › name, with its layers and settings read from Skiff's store.
 function openImage(name) {
+  envForget();
   ui.imgd = { name, layers: null };
   send("imagelayers", { name });
   render();
@@ -4998,6 +5004,7 @@ const blSpan = (a, b) => (a && b ? Date.parse(b) - Date.parse(a) : a ? Date.now(
 // Dockerfile steps are "[stage 3/9] …" or "[2/4] …"; the rest is BuildKit's own work.
 const blInternal = (name) => !/^\[([^\]]* )?\d+\/\d+\]/.test(name || "");
 function pickBuild(b) {
+  envForget();
   ui.bl.sel = b; ui.bl.d = null; ui.bl.open = new Set(); ui.bl.confirm = null; ui.bl.layers = null; ui.bl.plat = null;
   send("build", { name: b.builder, id: b.id });
   if (ui.bl.tab === "layers" || ui.bl.tab === "security") send("buildlayers", { name: b.builder, id: b.id });
