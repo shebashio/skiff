@@ -1,7 +1,8 @@
 # Skiff releases
 
 The [Release workflow](.github/workflows/release.yml) builds complete installers
-on GitHub-hosted runners. A version tag creates a **draft** GitHub release only
+on GitHub-hosted runners. Its Linux x64 jobs use `big-boy`, the organization's
+GitHub-hosted larger runner; the other platforms use standard hosted runners. A version tag creates a **draft** GitHub release only
 after every platform, update feed, checksum, and source archive passes validation.
 Publishing the draft is a separate maintainer action. No production release has
 been published yet.

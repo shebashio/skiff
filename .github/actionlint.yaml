@@ -1,0 +1,4 @@
+# big-boy is the organization's GitHub-hosted larger runner (Linux x64).
+self-hosted-runner:
+  labels:
+    - big-boy
