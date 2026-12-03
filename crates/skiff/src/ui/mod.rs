@@ -698,9 +698,10 @@ fn restart_engine_now() {
 /// window's check and the 6-hourly one (recheck.rs).
 fn feed_check(manual: bool) {
     if crate::distribution::sandboxed() { return; }
-    // Skiff Dev is rebuilt from source, never updated from the feed, unless
-    // SKIFF_UPDATE_URL names a test feed (to try the update card and What's new).
-    if std::env::var("SKIFF_UPDATE_URL").map_or(true, |url| url.trim().is_empty()) {
+    // A build from source has no feed: it is rebuilt, never updated, unless
+    // SKIFF_UPDATE_URL names a test feed (to try the update card and What's
+    // new). A signed release for the Mac was built with its own.
+    if update::feed_url().is_none() {
         if manual {
             emit(notice("ok", &trf("{app} doesn't update itself: rebuild it with cargo xtask app-dev", &[("app", &crate::flavor::APP)])));
         }

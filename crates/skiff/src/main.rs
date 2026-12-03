@@ -86,7 +86,7 @@ usage: skiff COMMAND          docker's commands, on Skiff: skiff run, ps, exec,
        skiff ui [--start] [--view containers|images|volumes|networks]
        skiff setup [--use] [--no-agent] | skiff setup --uninstall
        skiff build-with [docker|skiff]   which builder docker build uses
-       skiff update [--check]
+       skiff update [--check | --feed]
        skiff diag logs [-f] [--ui|--engine|--cli] [--errors] [-n N]
        skiff diag report [--out PATH] [--send]   (a file to send us, tokens taken out)
        skiff PORT [NAME]           share a local port on the internet (same as skiff share PORT)

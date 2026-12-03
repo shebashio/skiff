@@ -20,9 +20,12 @@ An optional compatible custom relay can be configured explicitly using
 `SKIFF_SHARE_SERVER` or the `server` field in `~/.skiff/share.json`; select it
 with `skiff share provider relay`.
 
-Skiff has no default remote update feed. Updates require a source rebuild or
-an explicitly configured `SKIFF_UPDATE_URL`; release packaging uses
-`SKIFF_RELEASE_BASE` for a separately hosted release channel. Diagnostics
+A signed macOS release checks this repository's GitHub releases for
+updates when it opens and every six hours (About → Check for updates
+automatically turns that off), and never installs one without asking. Builds
+from source, and the Windows and Linux builds, have no update feed: they need a
+rebuild, a new package, or an explicitly configured `SKIFF_UPDATE_URL`. Release
+packaging uses `SKIFF_RELEASE_BASE` for a separately hosted release channel. Diagnostics
 stay local unless a compatible relay has been configured and reporting is
 explicitly requested or enabled.
 

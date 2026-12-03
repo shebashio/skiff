@@ -24,7 +24,48 @@ both architectures and are tested for installation, container execution, and rem
 Every release includes `SHA256SUMS` and `release-manifest.json`, with the exact
 source commit, file sizes, hashes, and signing status. Update feeds point at
 immutable version-tag URLs and are checked against the actual downloads.
-The updater still requires an operator-configured `SKIFF_UPDATE_URL`.
+Signed macOS releases are built with their update feed. The release workflow
+sets `SKIFF_UPDATE_REPO` on version tags to this repository, and the job fails
+if the packaged app does not report the address it should (`skiff update
+--feed`).
+
+- A release (`0.1.0`) reads `latest-mac-<arch>.json` from
+  `releases/latest/download`. GitHub's "latest" never names a pre-release;
+  until a release exists that file is absent, which the app reads as "up to
+  date".
+- A pre-release (`0.1.0-rc.3`) reads the list of published releases from
+  GitHub's API and takes the newest, pre-releases included, then that
+  release's own feed file. A release candidate is therefore offered the next
+  candidate and, in time, the release. Drafts are not listed, so nothing is
+  offered before a release is published.
+- `SKIFF_UPDATE_URL` overrides either at run time.
+- Windows and Linux builds, test builds and builds from source have no built-in
+  feed: the MSI is unsigned, so a download there could only be checked against
+  the feed's own hash, and Linux packages update through the package manager.
+
+Either way the download is checked against the feed's SHA-256, the installed
+app's signing identity and notarization before it is installed.
+
+### Builds from before the built-in feed (0.1.0-rc.2 and earlier)
+
+These have no feed and cannot be told about a release, but their `skiff update`
+reads `SKIFF_UPDATE_URL`, so one command in a terminal updates them, with the
+same checks. Each signed release's notes carry it:
+
+```sh
+SKIFF_UPDATE_URL=https://github.com/shebashio/skiff/releases/download/v<version>/latest-mac-$(uname -m).json ~/.skiff/bin/skiff update
+```
+
+It works for a pre-release only because the app's Info.plist now carries the
+whole version (`0.1.0-rc.3`) as `CFBundleShortVersionString`: the updater
+compares that with the version the feed promised, and through 0.1.0-rc.2 it
+was written as `0.1.0` for every candidate, so no candidate could install over
+another. `CFBundleVersion` stays numeric.
+
+Those builds also order versions without regard to pre-releases, and take
+`0.1.0` to be no newer than `0.1.0-rc.2`. The first release after rc.2 must
+therefore be one they see as newer (`0.1.0-rc.3`, or `0.1.1`), or the command
+answers "up to date". From that release on, updates are offered in the window.
 
 ## One-time GitHub signing setup
 
