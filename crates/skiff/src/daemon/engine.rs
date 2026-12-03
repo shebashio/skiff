@@ -1530,7 +1530,6 @@ impl Engine {
     }
 
     /// The VM's link while it runs, without waking it.
-    #[cfg(target_os = "macos")]
     pub fn awake_link(&self) -> Option<Arc<VmLink>> {
         self.awake()
     }
