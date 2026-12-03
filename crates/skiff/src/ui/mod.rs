@@ -1585,7 +1585,8 @@ fn handle(text: &str, tx: &Sender<Cmd>, autostart: bool, view: Option<&str>) {
             Ok(())
         }
         // The Volumes view: each volume's size. Measured in the VM, so it
-        // is asked for when the view opens, not with every list.
+        // is asked for when the view opens, not with every list; and as a
+        // background request, which never boots a sleeping VM.
         "volsizes" => {
             std::thread::spawn(|| {
                 let Ok(df) = client::get_background("/system/df") else { return };
@@ -1595,7 +1596,11 @@ fn handle(text: &str, tx: &Sender<Cmd>, autostart: bool, view: Option<&str>) {
                     .flatten()
                     .filter_map(|v| Some((v["Name"].as_str()?.to_owned(), v["UsageData"]["Size"].as_i64().filter(|s| *s >= 0)?.into())))
                     .collect();
-                emit(serde_json::json!({"type": "volsizes", "sizes": sizes}).to_string());
+                // Nothing measured (the VM is asleep or stopped): no answer,
+                // so the page shows no Size column.
+                if !sizes.is_empty() {
+                    emit(serde_json::json!({"type": "volsizes", "sizes": sizes}).to_string());
+                }
             });
             Ok(())
         }

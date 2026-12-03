@@ -30,6 +30,10 @@ t("an engine that does not say who uses a volume leaves the cell blank", () => {
   eq(cells("older")[1], "", "blank");
   lists([V("pgdata", ["db"]), V("cache", ["web", "api", "worker"]), V("spare", [])]);
 });
+t("an answer with nothing measured adds no column", () => {
+  skiff.on({ type: "volsizes", sizes: {} });
+  eq(head(), ["Name", "Used by", "Driver", "Created", "Actions"], "head");
+});
 skiff.on({ type: "volsizes", sizes: { pgdata: 52428800, cache: 0 } });
 t("sizes fill a Size column; a volume not measured stays blank", () => {
   eq(head(), ["Name", "Used by", "Size", "Driver", "Created", "Actions"], "head");

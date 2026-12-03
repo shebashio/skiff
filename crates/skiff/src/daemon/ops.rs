@@ -25,7 +25,7 @@ pub fn route(req: &Request, engine: &Arc<Engine>, w: &mut UnixStream) -> Option<
     let m = req.method.as_str();
     Some(match (m, p) {
         ("GET", "/events") => events(req, engine, w),
-        ("GET", "/system/df") => reply(w, system_df(engine), 200),
+        ("GET", "/system/df") => reply(w, system_df(engine, req.header("X-Skiff-Background").is_some()), 200),
         ("POST", "/containers/prune") => reply(w, container_prune(req, engine), 200),
         ("POST", "/images/prune") => reply(w, image_prune(req, engine), 200),
         ("GET", "/images/search") => reply(w, search(req), 200),
@@ -450,10 +450,15 @@ impl DiskUsage {
 /// the guest. A layer not unpacked yet counts at its download size; if the
 /// guest doesn't answer, so does every layer, and containers and volumes go
 /// unmeasured, as before.
-fn system_df(engine: &Engine) -> Result<Value, Error> {
+///
+/// `background` is Skiff's own window asking (the Volumes view's sizes):
+/// looking at a list must not boot a sleeping VM, so only one that is awake
+/// is measured.
+fn system_df(engine: &Engine, background: bool) -> Result<Value, Error> {
     let images = engine.store.images()?;
     let used: Vec<String> = engine.each(|c| Some(c.spec.image_id.clone()));
-    let measured = engine.vm().ok().and_then(|vm| vm.usage(std::time::Duration::from_secs(120)));
+    let vm = if background { engine.awake_link() } else { engine.vm().ok() };
+    let measured = vm.and_then(|vm| vm.usage(std::time::Duration::from_secs(120)));
     let du = measured.as_deref().map(DiskUsage::parse);
     let layer_size = |l: &skiff_image::Layer| du.as_ref().and_then(|d| d.layers.get(l.digest.trim_start_matches("sha256:")).copied()).unwrap_or(l.size);
     // How many images use each layer, for each image's shared size.
