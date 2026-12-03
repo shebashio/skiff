@@ -58,18 +58,25 @@ The signing private key is never committed or included in build artifacts.
    **My Certificates**. Export only that identity and its private key as an
    encrypted `.p12`, protected by a strong export password. Keep it outside
    the repository.
-4. From your own terminal, run:
+4. In App Store Connect, under **Users and Access → Integrations → App Store
+   Connect API → Team Keys**, create a key with the **Developer** role for
+   notarization. Download its `AuthKey_<key id>.p8` once, keep it outside the
+   repository, and note the key ID and the issuer ID shown on that page.
+   Notarization uses this key instead of an Apple Account and app-specific
+   password, so there is no password to expire.
+5. From your own terminal, run:
 
    ```sh
-   python3 scripts/release/configure-secrets.py /absolute/path/Skiff-Developer-ID.p12
+   python3 scripts/release/configure-secrets.py /absolute/path/Skiff-Developer-ID.p12 /absolute/path/AuthKey_KEYID.p8
    ```
 
-   The helper prompts privately for the P12 password and Apple app-specific
-   password, then uploads five environment secrets through `gh` stdin:
-   `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`,
-   `APPLE_TEAM_ID`, and `APPLE_APP_SPECIFIC_PASSWORD`. It checks the certificate
-   type, team, and environment policy first. Never paste credentials into chat.
-5. Each macOS signing job first compiles, downloads and installs everything the
+   The helper prompts privately for the P12 password, asks for the key ID and
+   issuer ID, then uploads five environment secrets through `gh` stdin:
+   `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`,
+   `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER_ID`. It
+   checks the certificate type and environment policy first. Never paste
+   credentials into chat.
+6. Each macOS signing job first compiles, downloads and installs everything the
    release needs (`cargo xtask release-prep`), then imports the identity into a
    temporary Keychain with a non-exportable private key that `codesign` and
    Apple's own tools may use, and validates the notarization profile. dmgbuild and its
