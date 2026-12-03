@@ -164,14 +164,14 @@ function renderDownload() {
     $("#architecture").value,
   );
   $("#release-status").textContent = asset
-    ? `RELEASE v${asset.version}`
+    ? `${asset.prerelease ? "RELEASE CANDIDATE" : "RELEASE"} v${asset.version}`
     : "DEVELOPMENT PREVIEW";
   $("#download-link").href = asset?.url || previewBuilds;
   $("#download-label").textContent = asset
     ? `Download ${selectedPlatform === "linux" ? ".deb" : selectedPlatform === "mac" ? ".dmg" : ".msi"}`
     : "Browse preview builds";
   $("#download-notice").textContent = asset
-    ? platform.notice
+    ? `${asset.prerelease ? "This is a release candidate for testing, not a final release. " : ""}${platform.notice}`
     : releaseCheckFailed
       ? "We couldn’t check the latest release. View all releases on GitHub, browse Linux/Windows preview builds (GitHub login required), or build macOS from source."
       : "No published installer is available here yet for this selection. Preview builds cover Linux and Windows (GitHub login required). Build macOS from source while its release is prepared.";
