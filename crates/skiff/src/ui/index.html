@@ -441,6 +441,11 @@ tr.row:hover td { background: var(--row-hover); }
 tr.row.picked td { background: color-mix(in srgb, var(--blue) 9%, transparent); }
 td.r, th.r { text-align: var(--end); }
 .name { display: flex; align-items: center; gap: 10px; }
+.name .repo { display: flex; min-width: 0; white-space: nowrap; direction: ltr; }
+[dir="rtl"] .name .repo { justify-content: flex-end; }
+.name .repo > span { overflow: hidden; text-overflow: ellipsis; }
+.name .repo .pre { flex: 0 1 auto; min-width: 0; }
+.name .repo .last { flex: 0 0 auto; max-width: 100%; }
 .tile { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--raised); color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); }
 .tile svg { width: 18px; height: 18px; fill: currentColor; }
 /* A tag never stretches its column: a long one ends in an ellipsis, whole in its title.
@@ -448,6 +453,7 @@ td.r, th.r { text-align: var(--end); }
 .tag.k8s { margin-inline-start: 6px; color: var(--blue); border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .k8s-mark { margin-inline-start: 6px; display: inline-flex; vertical-align: -3px; }
 .k8s-mark svg { width: 16px; height: 16px; fill: #326CE5; }
+.tag.arch { margin-inline-start: 6px; }
 .tag.copyable { cursor: copy; }
 .tag.copyable:hover { color: var(--text); border-color: var(--faint); }
 .tag { display: inline-block; max-width: min(160px, 100%); box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; padding: 1px 7px; border-radius: 99px; background: var(--raised); border: 1px solid var(--line); font-size: var(--fs-small); color: var(--muted); }
@@ -2691,6 +2697,14 @@ const tagPill = (tag) => {
   const [cls, shown] = isDigest(tag) ? ["tag mono", digestShort(tag)] : isHashTag(tag) ? ["tag mono", tag.slice(0, 12)] : ["tag", tag];
   return `<span class="${cls} copyable" data-copy="${esc(tag)}" title="${esc(tag)}">${esc(shown)}</span>`;
 };
+// A repository in Images: when there isn't room, the registry and path give
+// way before the image's own name does ("harbor.example.com/team/…rustfs").
+const repoHtml = (repo) => {
+  const cut = repo.lastIndexOf("/") + 1;
+  return `<span class="link repo">${cut ? `<span class="pre">${esc(repo.slice(0, cut))}</span>` : ""}<span class="last">${esc(repo.slice(cut))}</span></span>`;
+};
+// An image for another CPU than this computer's runs emulated: its row says which.
+const archPill = (i) => (i.Emulated && i.Architecture ? ` <span class="tag arch mono" title="linux/${esc(i.Architecture)}">${esc(i.Architecture)}</span>` : "");
 const refLabel = (ref) => { const [repo, tag] = split(ref); return isDigest(tag) ? `${repo}@${digestShort(tag)}` : ref; };
 // As a page's name: the repository, then "@ sha256:a1ed56cf" set back, with a copy button for the whole digest if asked.
 function refHtml(ref, copy) {
@@ -4106,6 +4120,8 @@ function show(view) {
   ui.view = view; ui.filter = ""; $("gq").value = "";
   if (view === "builds") send("builds");
   if (view === "usb") usbPoll();
+  // Sizes are asked for again each time the view opens.
+  if (view === "volumes") ui.volAsked = "";
   if (view === "share") { send("shares"); send("shareusage"); shPoll(); }
   if (view === "settings") { if (ui.status?.sandboxed) send("sharedfolders"); if (!fontLists.families.length) send("fonts"); send("about"); send("logins"); send("resources"); send("proxy"); send("routerports"); if (!ui.imp.sources) send("importsources"); if (prefs.tab === "diagnostics") diagOpen(); }
   render();
@@ -4789,8 +4805,8 @@ function renderImages() {
     const [repo, tag] = untagged(i) ? ["<none>", ""] : split(name);
     const picked = ui.picked && (i.RepoTags || []).some((t) => t === ui.picked || t === `${ui.picked}:latest`);
     rows.push(`<tr class="row${picked ? " picked" : ""}${chosen("images", i)}" data-rowopen="img" data-key="${esc(name)}"${pickAt("images", i)}>
-      ${pickCell("images", i)}<td class="clip"><div class="name" data-img="${esc(name)}" title="${esc(repo)}">${tile(i.icon)}<div><span class="link">${esc(repo)}</span></div></div></td>
-      <td class="clip">${untagged(i) ? `<span class="tag none">${tr("untagged")}</span>` : tagPill(tag)}</td>
+      ${pickCell("images", i)}<td class="clip"><div class="name" data-img="${esc(name)}" title="${esc(repo)}">${tile(i.icon)}<div>${repoHtml(repo)}</div></div></td>
+      <td class="clip">${untagged(i) ? `<span class="tag none">${tr("untagged")}</span>` : tagPill(tag)}${archPill(i)}</td>
       ${usedCell(i, lit)}
       <td class="mono muted col-id"><span class="sel">${esc(short(i.Id))}</span>${copyBtn(i.Id, tr("image ID"))}</td>
       <td class="r num">${size(i.Size)}</td>
@@ -4824,7 +4840,7 @@ function renderImageDetail() {
   const users = usersOf(i);
   $("content").innerHTML = `<div class="dhead">
       ${tile(i.icon)}
-      <div class="who"><b title="${esc(d.name)}">${refHtml(d.name, true)}</b><span class="muted">${rlm()}<span class="mono sel">${esc(short(i.Id))}</span>${copyBtn(i.Id, tr("image ID"))} · ${size(i.Size)} · ${tr("made {ago}", { ago: ago(i.Created) })}${users.length ? ` · <span title="${esc(users.map(cname).join(", "))}">${tr("used by {names}", { names: `${users.slice(0, 2).map((u) => esc(cname(u))).join(", ")}${users.length > 2 ? ` ${tr("+{n} more", { n: users.length - 2 })}` : ""}` })}</span>` : ""}</span></div>
+      <div class="who"><b title="${esc(d.name)}">${refHtml(d.name, true)}</b><span class="muted">${rlm()}<span class="mono sel">${esc(short(i.Id))}</span>${copyBtn(i.Id, tr("image ID"))} · ${size(i.Size)}${i.Architecture ? ` · <span class="mono">linux/${esc(i.Architecture)}</span>` : ""} · ${tr("made {ago}", { ago: ago(i.Created) })}${users.length ? ` · <span title="${esc(users.map(cname).join(", "))}">${tr("used by {names}", { names: `${users.slice(0, 2).map((u) => esc(cname(u))).join(", ")}${users.length > 2 ? ` ${tr("+{n} more", { n: users.length - 2 })}` : ""}` })}</span>` : ""}</span></div>
       <span class="spacer"></span>
       <div class="acts-row">${runBtn(d.name, false)}${lbtn("pull", tr("Pull"), `data-pull="${esc(d.name)}" ${pulling(d.name) ? "disabled" : ""}`)}${lbtn("trash", tr("Remove"), `data-rmi="${esc(d.name)}"`, "danger")}</div>
     </div>
@@ -4835,12 +4851,32 @@ function renderImageDetail() {
     ${d.tab === "security" ? scanView(i, { own: tr("this image") }) : layersView(d.layers, null, { own: tr("Added in this image"), base: tr("From its base image") })}`;
 }
 
+/* Sizes are measured in the VM, so they are asked for when the view opens
+   and when the volumes change, not with every list; until an answer comes
+   (and on Windows, which sends none) there is no Size column. */
+function volSizes() {
+  const names = (ui.volumes || []).map((v) => v.Name).sort().join("\n");
+  if (ui.view !== "volumes" || !names || names === ui.volAsked) return;
+  ui.volAsked = names;
+  send("volsizes");
+}
+function volUsers(v) {
+  // An engine older than this window does not say: blank, not "not in use".
+  if (!v.UsedBy) return "<td></td>";
+  const names = v.UsedBy;
+  if (!names.length) return `<td class="muted">${tr("not in use")}</td>`;
+  return `<td class="clip" title="${esc(names.join(", "))}">${esc(names.slice(0, 2).join(", "))}${names.length > 2 ? ` ${tr("+{n} more", { n: names.length - 2 })}` : ""}</td>`;
+}
 function renderVolumes() {
   const items = listed("volumes");
   if (!kept("volumes").length) return renderEmpty("volumes");
   if (!items.length) return noMatch();
-  table([[tr("Name")], [tr("Driver")], [tr("Created")]], items.map((v) => `<tr class="row${chosen("volumes", v)}" data-key="${esc(v.Name)}"${pickAt("volumes", v)}>
-    ${pickCell("volumes", v)}<td><div class="name">${tile(null, "database")}<span class="${v.Name.length > 40 ? "mono" : ""}">${esc(v.Name.length > 40 ? short(v.Name) : v.Name)}</span></div></td>
+  volSizes();
+  const sizes = ui.volSizes;
+  table([[tr("Name")], [tr("Used by")], ...(sizes ? [[tr("Size"), "r"]] : []), [tr("Driver")], [tr("Created")]], items.map((v) => `<tr class="row${chosen("volumes", v)}" data-key="${esc(v.Name)}"${pickAt("volumes", v)}>
+    ${pickCell("volumes", v)}<td><div class="name" title="${esc(v.Name)}">${tile(null, "database")}<span class="${v.Name.length > 40 ? "mono" : ""}">${esc(v.Name.length > 40 ? short(v.Name) : v.Name)}</span></div></td>
+    ${volUsers(v)}
+    ${sizes ? `<td class="r num">${sizes[v.Name] == null ? "" : size(sizes[v.Name])}</td>` : ""}
     <td class="muted">${esc(v.Driver)}</td>
     <td class="muted">${v.CreatedAt ? ago(Date.parse(v.CreatedAt) / 1000) : ""}</td>
     <td class="actions"><div class="acts-row">${ibtn("trash", tr("Remove"), `data-rmvol="${esc(v.Name)}"`, "danger")}</div></td></tr>`), "volumes");
@@ -6525,17 +6561,17 @@ function diagPane() {
       <span class="when">${esc(dgWhen(c.time))}</span><span><span class="dg-part">${(DG_PART[c.part] && tr(DG_PART[c.part])) || esc(c.part)}</span></span>
       <span class="first" title="${esc(c.location ? `${c.message}\n${c.location}` : c.message || "")}">${esc(c.message || tr("(no message)"))}</span>
       <span class="st">${c.sent ? `<span class="pill sent">${tr("Sent")}</span>${c.id ? `<span class="mono">${esc(c.id)}</span>${copyBtn(c.id, tr("report ID"))}` : ""}`
-        : busy ? `<span class="pill">${tr("Sending…")}</span>` : `<span class="pill">${tr("Not sent")}</span>${btn(tr("Send"), `data-crashsend="${esc(c.name)}"`)}`}</span>
+        : busy ? `<span class="pill">${tr("Sending…")}</span>` : `<span class="pill">${tr("Not sent")}</span>${dg.noRelay ? "" : btn(tr("Send"), `data-crashsend="${esc(c.name)}"`)}`}</span>
     </div>${open ? `<pre class="dg-stack">${esc(c.text || "")}</pre>` : ""}`;
   };
   const crashes = dg.crashes == null ? `<div class="none">${tr("Looking for crash reports…")}</div>` : dg.crashes.length ? dg.crashes.map(crash).join("") : `<div class="none">${tr("No crashes. Skiff keeps a report here if one of its parts ever stops unexpectedly.")}</div>`;
   return `<div class="pane diag"><h3>${tr("Diagnostics")}</h3>
-    <div class="pref"><span class="t">${tr("Send crash reports automatically")}</span>
+    ${dg.noRelay ? "" : `<div class="pref"><span class="t">${tr("Send crash reports automatically")}</span>
       <span class="d">${tr("When part of Skiff crashes, the stack trace and the last 200 log lines before it go to Custom relay, with Skiff's and the system's versions, the computer's model and a random ID for this install. Never your Custom relay account, and nothing from inside your containers. Your home folder, image and container names, tokens and passwords are taken out.")}</span>
-      <div class="seg" role="group" aria-label="${tr("Send crash reports automatically")}"><button data-dgauto="0" aria-pressed="${prefs.crashReports !== true}">${tr("Off")}</button><button data-dgauto="1" aria-pressed="${prefs.crashReports === true}">${tr("On")}</button></div></div>
+      <div class="seg" role="group" aria-label="${tr("Send crash reports automatically")}"><button data-dgauto="0" aria-pressed="${prefs.crashReports !== true}">${tr("Off")}</button><button data-dgauto="1" aria-pressed="${prefs.crashReports === true}">${tr("On")}</button></div></div>`}
     <div class="pref"><span class="t">${tr("Diagnostics report")}</span>
       <span class="d">${tr("Recent logs, crash reports and versions in one redacted file, for when something goes wrong.")}</span>
-      <div class="dg-acts"><button class="btn sm" data-dgreport="save">${tr("Create report…")}</button><button class="btn sm" data-dgreport="send">${dgIcon("send")}${tr("Send to Skiff")}</button></div>
+      <div class="dg-acts"><button class="btn sm" data-dgreport="save">${tr("Create report…")}</button>${dg.noRelay ? "" : `<button class="btn sm" data-dgreport="send">${dgIcon("send")}${tr("Send to Skiff")}</button>`}</div>
       ${dg.sent ? `<div class="dg-result">${dgIcon("checkcircle")}<span>${tr("Sent. Quote {id} if you write to us.", { id: `<span class="mono">${esc(dg.sent)}</span>` })}</span>${copyBtn(dg.sent, tr("report ID"))}</div>` : ""}</div>
     <h4 class="ksub">${tr("Recent crashes")}</h4>
     <div class="dg-crashes">${crashes}</div>
@@ -6698,7 +6734,7 @@ function drawDetails() {
     <div class="dt-foot"><button class="lnk" data-dt="diag">${tr("Show in Diagnostics")}</button>
       ${dt.error ? `<span class="err">${tr("Couldn't send it: {error}", { error: esc(dt.error) })}</span>` : ""}
       ${dt.state === "sent" ? `<span class="ok">${dgIcon("checkcircle")}${tr("Sent as {id}", { id: `<span class="mono">${esc(dt.id)}</span>` })}</span>${btn(`${dgIcon("copy")}${tr("Copy ID")}`, 'data-dt="copyid"')}`
-        : `${btn(`${dgIcon("copy")}${tr("Copy")}`, 'data-dt="copy"')}${btn(`${dgIcon("send")}${dt.state === "busy" ? tr("Sending…") : tr("Send report")}`, `data-dt="send"${dt.state === "busy" ? " disabled" : ""}`)}`}
+        : `${btn(`${dgIcon("copy")}${tr("Copy")}`, 'data-dt="copy"')}${dg.noRelay ? "" : btn(`${dgIcon("send")}${dt.state === "busy" ? tr("Sending…") : tr("Send report")}`, `data-dt="send"${dt.state === "busy" ? " disabled" : ""}`)}`}
       ${btn(tr("Close"), 'data-dt="close"', "primary")}</div>
   </div>`;
 }
@@ -6707,12 +6743,16 @@ function drawDetails() {
 function diagEvent(e) {
   switch (e.type) {
     case "diaglogs":
+      // No relay to send to (false; Windows says nothing): an error's Details has no Send report.
+      if ("relay" in e) dg.noRelay = e.relay === false;
       if (dt && e.op === dt.op && !e.part) { dt.lines = e.lines || []; drawDetails(); }
       if (dg.copyOp && e.op === dg.copyOp) { send("copy", { name: [dg.copyText, ...(e.lines || []).map(dgPlain)].join("\n") }); dg.copyOp = ""; }
       if (e.part === dg.part && e.op === dg.op) { dg.lines = e.lines || []; drawDiagLog(); }
       break;
     case "diagcrashes":
       dg.crashes = e.crashes || [];
+      // No relay to send to: the file only.
+      if ("relay" in e) dg.noRelay = e.relay === false;
       for (const c of dg.crashes) if (c.sent) dg.sending.delete(c.name);
       if (ui.view === "settings") render();
       break;
@@ -6883,6 +6923,7 @@ window.skiff = {
         ui.scans.set(e.name, x); rerenderScan(); break;
       }
       case "scanhistory": { const x = ui.scans.get(e.name) || {}; x.history = e.scans || []; x.histErr = e.error || null; ui.scans.set(e.name, x); rerenderScan(); break; }
+      case "volsizes": ui.volSizes = e.sizes || {}; if (ui.view === "volumes") render(); break;
       case "imagelayers": if (ui.imgd?.name === e.name) { ui.imgd.layers = e; if (ui.view === "images") render(); } break;
       case "buildlayers": if (ui.bl.sel?.id === e.id) { ui.bl.layers = e; if (ui.view === "builds") renderBuilds(); } break;
       case "build": if (ui.bl.sel?.id === e.id) { ui.bl.d = e; if (ui.view === "builds") renderBuilds(); } break;

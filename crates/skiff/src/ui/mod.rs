@@ -1584,6 +1584,21 @@ fn handle(text: &str, tx: &Sender<Cmd>, autostart: bool, view: Option<&str>) {
             });
             Ok(())
         }
+        // The Volumes view: each volume's size. Measured in the VM, so it
+        // is asked for when the view opens, not with every list.
+        "volsizes" => {
+            std::thread::spawn(|| {
+                let Ok(df) = client::get_background("/system/df") else { return };
+                let sizes: serde_json::Map<String, serde_json::Value> = df["Volumes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| Some((v["Name"].as_str()?.to_owned(), v["UsageData"]["Size"].as_i64().filter(|s| *s >= 0)?.into())))
+                    .collect();
+                emit(serde_json::json!({"type": "volsizes", "sizes": sizes}).to_string());
+            });
+            Ok(())
+        }
         // The USB view: the computer's devices, and which are in Skiff.
         "usb" => {
             std::thread::spawn(|| emit(usb_words(crate::usb::ui_list()).to_string()));

@@ -741,7 +741,7 @@ fn crash_list(dir: &Path, n: usize) -> Vec<Value> {
 /// The page's `diagcrashes`.
 pub fn page_crashes(n: usize) -> Value {
     let crashes = super::crashes_dir().map(|dir| crash_list(&dir, n)).unwrap_or_default();
-    json!({"type": "diagcrashes", "crashes": crashes})
+    json!({"type": "diagcrashes", "crashes": crashes, "relay": crate::share::report_server_configured()})
 }
 
 /// Sends waiting crash files in the background after `delay`, then every
@@ -794,7 +794,7 @@ pub fn page_lines(part: &str, errors: bool, op: &str, n: usize) -> Value {
     let parts = Part::parse(part).map_or_else(|| Part::ALL.to_vec(), |p| vec![p]);
     let filter = Filter { errors, op: Some(op).filter(|o| !o.is_empty()) };
     let lines = super::state_dir().map(|s| read_lines(&s, &parts, filter, n.clamp(1, 2000))).unwrap_or_default();
-    json!({"type": "diaglogs", "part": part, "op": op, "lines": lines})
+    json!({"type": "diaglogs", "part": part, "op": op, "lines": lines, "relay": crate::share::report_server_configured()})
 }
 
 #[cfg(test)]

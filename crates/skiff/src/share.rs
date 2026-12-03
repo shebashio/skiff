@@ -462,6 +462,13 @@ fn api_error(v: &Value, status: u16) -> io::Error {
 /// person sent can be answered; crashes always go without it, so they never
 /// name the person's GitHub account. See `crate::diag::report` (and
 /// crates/skiff-win/src/diag.rs on Windows).
+/// Whether there is anywhere for a report to go: a relay named by
+/// `SKIFF_SHARE_SERVER` or the config's `server`. Without one the window
+/// offers no sending, only the file.
+pub fn report_server_configured() -> bool {
+    server(&read_config()).is_ok()
+}
+
 pub fn post_report(body: &Value, signed: bool) -> io::Result<(u16, Value)> {
     let cfg = read_config();
     api(&server(&cfg)?, "POST", "/v1/reports", Some(body), cfg.token.as_deref().filter(|_| signed))
