@@ -36,4 +36,15 @@ t("the long tag is clipped with its full value in the title", () => {
   const cell = pill.closest("td");
   if (!cell.classList.contains("clip")) throw new Error("tag cell not clip");
 });
+t("a clipped repository gives up its registry and path before its own name", () => {
+  const repo = document.querySelector('#content tr[data-key*="rustfs"] .repo');
+  // Room for the name and part of the path, whatever the window's width.
+  repo.parentElement.style.width = "160px";
+  const [pre, last] = [repo.querySelector(".pre"), repo.querySelector(".last")];
+  if (pre.textContent !== "harbor.example.com:9090/szda/very-long-path/" || last.textContent !== "rustfs") throw new Error(`split: ${pre.textContent} | ${last.textContent}`);
+  if (pre.scrollWidth <= pre.clientWidth) throw new Error("the path is not clipped at this width");
+  if (last.scrollWidth > last.clientWidth) throw new Error("the name is clipped while the path still shows");
+  const short = document.querySelector('#content tr[data-key="nginx:alpine"] .repo');
+  if (short.querySelector(".pre") || short.textContent !== "nginx") throw new Error("a bare name has no path part");
+});
 report(R);

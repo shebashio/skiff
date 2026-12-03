@@ -500,10 +500,36 @@ fn images(req: &Request, engine: &Engine) -> Result<Value, Error> {
                     "Containers": -1,
                     // Not Docker's: when this image arrived here, for the window.
                     "Pulled": i.pulled_at,
+                    // Nor these: which CPU the image is for, and whether that
+                    // is another one than this computer's, so it runs emulated.
+                    "Architecture": image_arch(&i.platform),
+                    "Emulated": image_arch(&i.platform) != go_arch(),
                 })
             })
             .collect(),
     ))
+}
+
+/// `amd64` of `linux/amd64`, and of `linux/arm64/v8` its `arm64`; this
+/// computer's own for an image stored without a platform.
+fn image_arch(platform: &str) -> &str {
+    let arch = platform.split_once('/').map_or(platform, |(_os, rest)| rest.split('/').next().unwrap_or(rest));
+    if arch.is_empty() { go_arch() } else { arch }
+}
+
+#[cfg(test)]
+mod image_arch_tests {
+    use super::{go_arch, image_arch};
+
+    #[test]
+    fn the_architecture_is_the_platforms_second_part() {
+        assert_eq!(image_arch("linux/amd64"), "amd64");
+        assert_eq!(image_arch("linux/arm64/v8"), "arm64");
+        assert_eq!(image_arch("linux/arm/v7"), "arm");
+        assert_eq!(image_arch("amd64"), "amd64");
+        assert_eq!(image_arch(""), go_arch());
+        assert_eq!(image_arch("linux/"), go_arch());
+    }
 }
 
 fn image_inspect(engine: &Engine, name: &str) -> Result<Value, Error> {
@@ -514,7 +540,7 @@ fn image_inspect(engine: &Engine, name: &str) -> Result<Value, Error> {
         "RepoDigests": i.repo_digest().into_iter().collect::<Vec<_>>(),
         "Created": i.created,
         "Size": i.size,
-        "Architecture": i.platform.rsplit('/').next().unwrap_or(go_arch()),
+        "Architecture": image_arch(&i.platform),
         "Os": "linux",
         "Config": {
             "Env": i.config.env,
@@ -1373,7 +1399,12 @@ fn volumes(req: &Request, engine: &Engine) -> Result<Value, Error> {
                 && f.any("driver", |d| d == "local")
                 && f.bool("dangling").is_none_or(|d| d == engine.volume_users(&v.name).is_empty())
         })
-        .map(volume_json)
+        .map(|v| {
+            let mut json = volume_json(v);
+            // Not Docker's: the containers that mount it, for the window.
+            json["UsedBy"] = json!(engine.volume_users(&v.name));
+            json
+        })
         .collect();
     Ok(json!({"Volumes": list, "Warnings": []}))
 }
