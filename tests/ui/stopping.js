@@ -25,10 +25,29 @@ t("a refresh while it stops keeps Stopping…", () => eq(rolling("a1")?.title, "
 lists("exited");
 t("once it's down the row offers Start", () => eq([!!rolling("a1"), !!row("a1").querySelector('[data-c="start"]'), ui.stopping.size], [false, true, 0], "row"));
 
+// A failed stop is told by its container's ID (stopfailed), on every system:
+// only that row gets Stop back, and an error toast alone changes nothing.
 lists("running");
-stopBtn("a1").click();
+stopBtn("a1").click(); stopBtn("a2").click();
 skiff.on({ type: "notice", kind: "error", text: "cannot stop web", op: "stop-1a2b" });
-t("a stop that failed gives Stop back", () => eq([!!stopBtn("a1"), ui.stopping.size], [true, 0], "row"));
+t("an error toast alone leaves both stopping", () => eq(ui.stopping.size, 2, "pending"));
+skiff.on({ type: "stopfailed", id: "a1" });
+t("a stop that failed gives that row Stop back, and the other waits on", () => eq([!!stopBtn("a1"), !!stopBtn("a2"), rolling("a2")?.title], [true, false, "Stopping…"], "rows"));
+
+// Stops asked for together wait their turn: when one ends, the rest get their
+// whole wait again, so a queued stop isn't given up on before it has begun.
+{
+  const real = [setTimeout, clearTimeout]; let n = 0; const armed = new Map();
+  window.setTimeout = (f, ms) => { armed.set(++n, ms); return n; }; window.clearTimeout = (id) => armed.delete(id);
+  skiff.on({ type: "stopfailed", id: "a2" }); stopBtn("a1").click(); stopBtn("a2").click();
+  const first = ui.stopping.get("a2");
+  skiff.on({ type: "lists", containers: [
+    { Id: "a1", Names: ["/web"], Image: "nginx:alpine", State: "exited", Status: "Exited (0)", Created: 1, Ports: [], Labels: {} },
+    { Id: "a2", Names: ["/api"], Image: "node:22", State: "running", Status: "Up 1 hour", Created: 1, Ports: [], Labels: {} }], images: [], volumes: [], networks: [] });
+  t("when one stop ends, a queued one's wait starts over", () => eq([ui.stopping.has("a1"), ui.stopping.has("a2"), ui.stopping.get("a2") !== first, armed.get(ui.stopping.get("a2"))], [false, true, true, 30000], "wait"));
+  [window.setTimeout, window.clearTimeout] = real;
+  skiff.on({ type: "stopfailed", id: "a2" });
+}
 
 // Asked from another page (the container's own, Images): no row is drawn, and
 // the stop is still over once the lists say so.

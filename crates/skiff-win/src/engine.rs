@@ -219,6 +219,10 @@ fn engine(rx: &Receiver<Cmd>, tx: Sender<Cmd>) {
                 if let (Err(e), "start") = (&result, action.as_str()) {
                     emit(json!({"type": "startfailed", "id": id, "error": e.to_string()}).to_string());
                 }
+                // A stop that failed: its row stops saying Stopping… (the toast says why).
+                if let (Err(_), "stop") = (&result, action.as_str()) {
+                    emit(json!({"type": "stopfailed", "id": id}).to_string());
+                }
                 act(result);
             }
             Ok(Cmd::RemoveVolume(name)) => act(expect_ok(client::request("DELETE", &format!("/volumes/{}", path_escape(&name)), None))),
