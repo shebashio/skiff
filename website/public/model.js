@@ -20,16 +20,20 @@ export function normalizeDomain(input) {
   return domain;
 }
 
+// The newest published release wins. A release candidate is offered only
+// until a release of any version has been published.
 export function releaseDownload(releases, platform, arch) {
   if (!Array.isArray(releases) || !["arm64", "x86_64"].includes(arch))
     return null;
-  const release = releases.find(
-    (item) =>
-      item &&
-      !item.draft &&
-      !item.prerelease &&
-      /^v\d+\.\d+\.\d+$/.test(item.tag_name),
-  );
+  const published = releases.filter((item) => item && !item.draft);
+  const release =
+    published.find(
+      (item) => !item.prerelease && /^v\d+\.\d+\.\d+$/.test(item.tag_name),
+    ) ||
+    published.find(
+      (item) =>
+        item.prerelease && /^v\d+\.\d+\.\d+-rc\.\d+$/.test(item.tag_name),
+    );
   if (!release) return null;
   const version = release.tag_name.slice(1);
   const name =
@@ -46,7 +50,7 @@ export function releaseDownload(releases, platform, arch) {
   );
   const expected = `${repository}/releases/download/${release.tag_name}/${name}`;
   if (!asset || asset.browser_download_url !== expected) return null;
-  return { url: expected, version, name };
+  return { url: expected, version, name, prerelease: release.prerelease };
 }
 
 export function recipes(domain = "example.com") {

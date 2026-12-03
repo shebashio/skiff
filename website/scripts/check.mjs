@@ -110,8 +110,49 @@ for (const platform of ["mac", "windows", "linux"]) {
       releaseDownload([{ ...fixture, draft: true }], platform, arch),
       null,
     );
+    // A prerelease flag on a final version tag, or the reverse, is not offered.
     assert.equal(
       releaseDownload([{ ...fixture, prerelease: true }], platform, arch),
+      null,
+    );
+    const candidateName = name.replace("0.1.0", "0.2.0-rc.1");
+    const candidate = {
+      tag_name: "v0.2.0-rc.1",
+      draft: false,
+      prerelease: true,
+      assets: [
+        {
+          name: candidateName,
+          state: "uploaded",
+          browser_download_url: `${repository}/releases/download/v0.2.0-rc.1/${candidateName}`,
+        },
+      ],
+    };
+    // A release candidate is offered until a release has been published.
+    assert.deepEqual(releaseDownload([candidate], platform, arch), {
+      url: candidate.assets[0].browser_download_url,
+      version: "0.2.0-rc.1",
+      name: candidateName,
+      prerelease: true,
+    });
+    assert.equal(
+      releaseDownload([candidate, fixture], platform, arch)?.name,
+      name,
+    );
+    assert.equal(
+      releaseDownload([{ ...candidate, draft: true }], platform, arch),
+      null,
+    );
+    assert.equal(
+      releaseDownload([{ ...candidate, prerelease: false }], platform, arch),
+      null,
+    );
+    assert.equal(
+      releaseDownload(
+        [{ ...candidate, tag_name: "v0.2.0-nightly" }],
+        platform,
+        arch,
+      ),
       null,
     );
     assert.equal(
