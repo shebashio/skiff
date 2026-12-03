@@ -87,6 +87,7 @@ usage: skiff COMMAND          docker's commands, on Skiff: skiff run, ps, exec,
        skiff setup [--use] [--no-agent] | skiff setup --uninstall
        skiff build-with [docker|skiff]   which builder docker build uses
        skiff update [--check | --feed]
+       skiff --version | --help
        skiff diag logs [-f] [--ui|--engine|--cli] [--errors] [-n N]
        skiff diag report [--out PATH] [--send]   (a file to send us, tokens taken out)
        skiff PORT [NAME]           share a local port on the internet (same as skiff share PORT)
@@ -110,6 +111,18 @@ fn main() -> ExitCode {
     if distribution::sandboxed() && helper_args.first().is_some_and(|s| matches!(s.as_str(), "usb" | "import" | "build-with" | "k8s" | "machine")) {
         eprintln!("skiff: this system integration is unavailable in the TestFlight edition");
         return ExitCode::FAILURE;
+    }
+    // Answered before anything is set up: they need no engine and no docker.
+    match helper_args.first().map(String::as_str) {
+        Some("--version" | "-V" | "-v") => {
+            println!("skiff {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Some("--help" | "-h" | "help") => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
     }
     flavor::init();
     #[cfg(target_os = "macos")]
@@ -202,7 +215,12 @@ fn main() -> ExitCode {
         // Windows: the engine's commands, by the `skiff` in WSL.
         #[cfg(windows)]
         Some(c) if wsl::COMMANDS.contains(&c) => wsl::run(&args),
-        _ => {
+        // A command that isn't one: a line saying so, not the whole usage.
+        Some(c) => {
+            eprintln!("{}", unknown_command(c));
+            return ExitCode::FAILURE;
+        }
+        None => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
         }
@@ -219,6 +237,18 @@ fn main() -> ExitCode {
             eprintln!("skiff: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Docker's commands that Skiff's engine has no counterpart for.
+const DOCKER_ONLY: &[&str] = &["checkpoint", "config", "context", "node", "plugin", "secret", "service", "stack", "swarm", "trust"];
+
+/// What `skiff <something else>` says.
+fn unknown_command(command: &str) -> String {
+    if DOCKER_ONLY.contains(&command) {
+        format!("skiff: docker's '{command}' is not available on Skiff.\nSee 'skiff --help'.")
+    } else {
+        format!("skiff: '{command}' is not a skiff command.\nSee 'skiff --help'.")
     }
 }
 
