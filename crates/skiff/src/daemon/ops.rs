@@ -184,20 +184,35 @@ fn changes(engine: &Engine, key: &str) -> Result<Value, Error> {
     let (_stream, mut f) = layer_job(engine, key, skiff_proto::copy_op::DIFF)?;
     let mut text = String::new();
     f.read_to_string(&mut text)?;
-    let list: Vec<Value> = text
+    let list: Vec<Value> = own_changes(&text).into_iter().map(|(kind, path)| json!({"Path": path, "Kind": kind})).collect();
+    Ok(if list.is_empty() { Value::Null } else { Value::Array(list) })
+}
+
+/// The files Skiff mounts over in every container. The mount needs a file to
+/// sit on, so an image without one gets it made in the container's layer.
+const MOUNTED_OVER: &[&str] = &["/etc/hosts", "/etc/hostname", "/etc/resolv.conf"];
+/// And the directories: made the same way in an image that has none.
+const MOUNT_POINTS: &[&str] = &["/dev", "/proc", "/sys"];
+
+/// The guest's `C|A|D path` lines as `(Kind, path)`, without what Skiff did
+/// itself: the files it mounts over, the mount points it had to make, and
+/// /etc when those files were all that changed in it. Docker lists none.
+fn own_changes(text: &str) -> Vec<(u8, &str)> {
+    let all: Vec<(u8, &str)> = text
         .lines()
         .filter_map(|l| {
             let (kind, path) = l.split_once(' ')?;
-            let kind = match kind {
-                "C" => 0,
-                "A" => 1,
-                "D" => 2,
-                _ => return None,
-            };
-            Some(json!({"Path": path, "Kind": kind}))
+            Some((["C", "A", "D"].iter().position(|k| *k == kind)? as u8, path))
         })
         .collect();
-    Ok(if list.is_empty() { Value::Null } else { Value::Array(list) })
+    let mounted = all.iter().any(|(_, p)| MOUNTED_OVER.contains(p));
+    let other_in_etc = all.iter().any(|(_, p)| p.starts_with("/etc/") && !MOUNTED_OVER.contains(p));
+    all.into_iter()
+        .filter(|(kind, p)| {
+            let etc_for_mounts = *p == "/etc" && *kind != 2 && mounted && !other_in_etc;
+            !MOUNTED_OVER.contains(p) && !(*kind == 1 && MOUNT_POINTS.contains(p)) && !etc_for_mounts
+        })
+        .collect()
 }
 
 fn export(engine: &Engine, key: &str, w: &mut UnixStream) -> io::Result<Next> {
@@ -683,6 +698,28 @@ fn events(req: &Request, engine: &Engine, w: &mut UnixStream) -> io::Result<Next
     }
     http::end(w)?;
     Ok(Next::KeepAlive)
+}
+
+#[cfg(test)]
+mod diff_tests {
+    use super::own_changes;
+
+    #[test]
+    fn diff_leaves_out_what_skiff_mounted() {
+        // A fresh container of an image without /etc/resolv.conf: nothing.
+        assert_eq!(own_changes("C /etc\nA /etc/resolv.conf\n"), vec![]);
+        // Its own changes stay, and so does /etc when something else in it changed.
+        assert_eq!(own_changes("C /etc\nA /etc/resolv.conf\nC /root\nA /root/new\n"), vec![(0, "/root"), (1, "/root/new")]);
+        assert_eq!(own_changes("C /etc\nA /etc/hosts\nC /etc/motd\nD /etc/issue\n"), vec![(0, "/etc"), (0, "/etc/motd"), (2, "/etc/issue")]);
+        // /etc changed and nothing of Skiff's was made: the change is the person's.
+        assert_eq!(own_changes("C /etc\n"), vec![(0, "/etc")]);
+        // An image with no /etc, /dev, /proc or /sys: all of them were made for the mounts.
+        assert_eq!(own_changes("A /dev\nC /etc\nA /etc/hostname\nA /etc/hosts\nA /etc/resolv.conf\nA /proc\nA /sys\n"), vec![]);
+        assert_eq!(own_changes("A /etc\nA /etc/hosts\nA /app\n"), vec![(1, "/app")]);
+        // Deleting one is the person's doing.
+        assert_eq!(own_changes("D /sys\n"), vec![(2, "/sys")]);
+        assert_eq!(own_changes("X odd\nnospace\n"), vec![]);
+    }
 }
 
 #[cfg(test)]

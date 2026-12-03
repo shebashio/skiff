@@ -42,10 +42,14 @@ product here, not a roadmap item.
 
 ## Try it
 
-Skiff is currently a development build. [GitHub Actions](https://github.com/shebashio/skiff/actions/workflows/native-builds.yml)
-provides unsigned Linux and Windows binaries; complete signed installers are
-not yet published. Windows container workloads need the WSL2 bundle, and the
-Linux desktop needs GTK 3 and WebKitGTK 4.1. See [build instructions](docs/development.md).
+Skiff is at the release-candidate stage. [Releases](https://github.com/shebashio/skiff/releases)
+has installers for each candidate: macOS DMGs that are Developer ID signed and
+notarized, Windows MSIs that are not yet signed, and Linux DEB and RPM packages.
+Signed macOS releases update themselves from there. Windows container workloads
+need the WSL2 bundle, and the Linux desktop needs GTK 3 and WebKitGTK 4.1.
+[GitHub Actions](https://github.com/shebashio/skiff/actions/workflows/native-builds.yml)
+has unsigned Linux and Windows builds of `main`; to build it yourself, see the
+[build instructions](docs/development.md).
 
 ```sh
 # Build the CLI on the current platform
