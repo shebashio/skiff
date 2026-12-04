@@ -27,6 +27,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Release notes are shown in the app and on the release page as they
+      # are written, so their format is checked where they are reviewed.
+      - name: Check the release notes and the release tools
+        run: |
+          python3 scripts/release/notes.py check
+          python3 -m unittest discover -s scripts/release -p 'test_*.py'
       - name: Check the translations match the words in use
         run: python3 scripts/i18n-check.py
       - name: Run the page tests in headless Chrome

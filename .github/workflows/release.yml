@@ -27,6 +27,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
+      notes: ${{ steps.version.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,10 +48,17 @@ jobs:
             version=$(python3 scripts/release/artifacts.py version "$REF_NAME")
             git merge-base --is-ancestor HEAD origin/main
             echo 'release=true' >> "$GITHUB_OUTPUT"
+            # A release says what it brings: docs/release-notes/<version>.md,
+            # written and reviewed before the tag. Without it, stop here.
+            notes=$(python3 scripts/release/notes.py path "$version")
           else
             version="0.0.0-ci.$GITHUB_RUN_NUMBER"
             echo 'release=false' >> "$GITHUB_OUTPUT"
+            # A test build carries the newest release's, to exercise the path.
+            notes=$(python3 scripts/release/notes.py latest)
           fi
+          python3 scripts/release/notes.py check
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           python3 scripts/release/artifacts.py stamp "$version"
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
@@ -189,6 +197,11 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: bash scripts/release/macos-keychain.sh
+      # The update feed carries the release's notes: the app's What's new.
+      - name: Name the release notes for the update feed
+        env:
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        run: echo "SKIFF_RELEASE_NOTES=$GITHUB_WORKSPACE/$NOTES" >> "$GITHUB_ENV"
       - name: Build, sign, notarize and package release
         if: needs.prepare.outputs.release == 'true'
         run: cargo xtask release --arch "$ARCH"
@@ -274,6 +287,11 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
           dotnet tool install --global wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
+      # The update feed carries the release's notes: the app's What's new.
+      - name: Name the release notes for the update feed
+        env:
+          NOTES: ${{ needs.prepare.outputs.notes }}
+        run: echo "SKIFF_RELEASE_NOTES=$GITHUB_WORKSPACE/$NOTES" >> "$GITHUB_ENV"
       - name: Assemble Windows bundle and MSI
         run: |
           python scripts/release/artifacts.py stamp "$VERSION"
@@ -322,9 +340,13 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       IS_RELEASE: ${{ needs.prepare.outputs.release }}
+      NOTES: ${{ needs.prepare.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Every tag and the history between them, for the list of every
+          # change since the last release.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -340,7 +362,10 @@ jobs:
           PATH="$RUNNER_TEMP/bin:$PATH" bash scripts/release/sbom.sh dist "$VERSION"
       - name: Require every platform and validate update feeds and checksums
         run: |
-          args=()
+          # The page: the release's written notes, then every commit's
+          # subject since the last release. Nothing else is taken from history.
+          python3 scripts/release/notes.py commits "$VERSION" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/changes.md"
+          args=(--notes "$NOTES" --changes "$RUNNER_TEMP/changes.md")
           if [[ "$IS_RELEASE" == true ]]; then args+=(--signed); fi
           python3 scripts/release/artifacts.py collect dist "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "${args[@]}"
           (cd dist && sha256sum --check SHA256SUMS)

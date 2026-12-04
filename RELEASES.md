@@ -148,6 +148,10 @@ manual **Run workflow** button. Branch pushes exercise it before that merge.
 1. Merge and validate the intended source on `main`, including the release
    workflow and signing setup. Choose a new SemVer tag, such as `v0.1.0` or
    `v0.1.0-rc.1`; versions must fit Windows Installer's `255.255.65535` limit.
+   The release needs its notes on `main` first: `docs/release-notes/<version>.md`,
+   written for the people who use Skiff
+   ([how](docs/release-notes/README.md)). The workflow stops at its first job
+   without them. A candidate uses the notes of the release it leads to.
 2. Tag that exact commit and push the tag:
 
    ```sh
@@ -177,6 +181,23 @@ hashes are embedded after all payload files have been assembled.
 Never use Kiri's feeds, signing identity, installer identity, or domain for a
 Skiff release. See [UPSTREAM.md](UPSTREAM.md) for the hosting-control decision
 behind the fork. Preserve all license notices and the matching kernel source.
+
+## What a release page says
+
+`scripts/release/notes.py` builds the page from four things, in this order:
+
+1. **What's new**: `docs/release-notes/<version>.md` as written. The same
+   file goes into the macOS and Windows update feeds, where the app shows it
+   as What's new before an update.
+2. **Every change** since the previous release: each commit's subject line,
+   escaped, with its pull request linked, and a link to the comparison.
+3. **Downloads and updating**: each installer and how it is signed.
+4. **Verifying a download**: checksums, build provenance and the SBOMs, with
+   the commands filled in for that release.
+
+Nothing else is taken from pull requests, issues or commit bodies, so what
+the page says has always been through review. Read the draft before
+publishing it all the same.
 
 ## Verifying a download
 
@@ -210,14 +231,14 @@ The SBOMs and their attestations start with the release after 0.1.1; earlier
 releases have build provenance only.
 
 The SBOM lists every crate in `Cargo.lock` (the dependencies of all
-platforms, so more than any one build links) and what
+platforms, so more than any one build links; the guest's initramfs holds one
+of them, `skiff-init`, and nothing else) and what
 [Syft](https://github.com/anchore/syft) finds inside the packaged builds: the
-bundled Docker Compose and Buildx with their Go modules, and the Docker CLI by
-name only, because its binary carries no module versions (NOTICE has its
-version). It does not list the guest kernel or the initramfs, which Syft
-cannot read; the kernel's version and source are in
-`Skiff-<version>-kernel-source.tar.xz`. Nor does it list tools Skiff downloads
-on first use instead of shipping. `scripts/release/sbom.sh` writes both files.
+bundled Docker Compose and Buildx with their Go modules. From 0.1.3 it also
+lists the guest Linux kernel and the bundled Docker CLI with their versions,
+declared from the files that pin them because Syft cannot identify either. It
+does not list tools Skiff downloads on first use instead of shipping.
+`scripts/release/sbom.sh` writes both files.
 
 Test builds are attested the same way, so the pipeline is exercised before a
 release depends on it: the release workflow's runs on `build/**` branches, and
