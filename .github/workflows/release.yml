@@ -331,6 +331,13 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: dist
+      # A bill of materials for what was built, in CycloneDX and SPDX: the
+      # lockfile's crates and what Syft finds in the packaged builds.
+      - name: Write the SBOMs
+        run: |
+          python3 scripts/release/artifacts.py stamp "$VERSION"
+          bash scripts/release/install-syft.sh "$RUNNER_TEMP/bin"
+          PATH="$RUNNER_TEMP/bin:$PATH" bash scripts/release/sbom.sh dist "$VERSION"
       - name: Require every platform and validate update feeds and checksums
         run: |
           args=()
@@ -344,29 +351,51 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Build provenance for every release download: a Sigstore-signed SLSA
-  # provenance statement in GitHub's attestations API, which anyone can check
-  # with `gh attestation verify` naming this workflow and the tag (RELEASES.md
-  # has the command). Release tags only; test builds are not attested.
+  # For every download of every run, release or test build: a Sigstore-signed
+  # SLSA build provenance statement, and a signed attestation of each SBOM
+  # (CycloneDX and SPDX), in GitHub's attestations API. Anyone can check them
+  # with `gh attestation verify` (RELEASES.md has the commands). Each names
+  # the workflow, ref and commit that built the file, so a test build's
+  # attestation cannot pass for a release's: the draft job below and the
+  # documented commands require the release workflow and the tag.
   attest:
     name: Attest release downloads
-    if: needs.prepare.outputs.release == 'true'
     needs: [prepare, assemble]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: skiff-release-${{ needs.prepare.outputs.version }}
           path: dist
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*
+      - name: Attest the CycloneDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          sbom-path: dist/Skiff-${{ needs.prepare.outputs.version }}.cdx.json
+      - name: Attest the SPDX SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          sbom-path: dist/Skiff-${{ needs.prepare.outputs.version }}.spdx.json
+      - name: Verify every attestation as a user would
+        run: bash scripts/release/verify-attestations.sh dist release.yml
 
   draft:
     name: Create draft GitHub release
@@ -388,15 +417,7 @@ jobs:
         with:
           name: skiff-release-${{ needs.prepare.outputs.version }}
           path: dist
-      - name: Verify each download's provenance before it is published
-        run: |
-          for file in dist/*; do
-            # --limit: LICENSE and NOTICE have the same digest every release,
-            # and gh fetches 30 attestations by default, oldest ones too.
-            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --limit 1000 \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" \
-              --deny-self-hosted-runners > /dev/null
-          done
+      - name: Verify each download's provenance and SBOM attestations before it is published
+        run: bash scripts/release/verify-attestations.sh dist release.yml
       - name: Upload verified downloads to a draft
         run: bash scripts/release/draft.sh

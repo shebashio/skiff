@@ -59,6 +59,8 @@ def digest(path):
 
 def expected(version):
     files = {"LICENSE", "NOTICE", f"Skiff-{version}-kernel-source.tar.xz"}
+    # The software bill of materials, in both formats (scripts/release/sbom.sh).
+    files.update(f"Skiff-{version}.{ext}.json" for ext in ("cdx", "spdx"))
     for arch in ("arm64", "x86_64"):
         files.update(f"Skiff-{version}-{arch}.{ext}" for ext in ("dmg", "tar.gz", "msi"))
         files.add(f"Skiff-{version}-windows-{arch}.zip")
@@ -105,7 +107,10 @@ def collect(directory, version, repository, commit, signed):
         f"- macOS: Apple Silicon and Intel DMG installers and update archives; {signing}.\n"
         "- Windows: x64 and ARM64 MSI installers and portable bundles. These are currently unsigned (no Authenticode certificate is configured).\n"
         "- Linux: x64 and ARM64 desktop and engine-only packages in DEB and RPM formats.\n"
-        "- SHA256SUMS, build manifest, license notices, and corresponding guest-kernel source are included.\n\n"
+        "- SHA256SUMS, build manifest, license notices, and corresponding guest-kernel source are included.\n"
+        f"- Software bill of materials: `Skiff-{version}.cdx.json` (CycloneDX) and `Skiff-{version}.spdx.json` (SPDX).\n"
+        "- Every file has a Sigstore-signed build provenance attestation and an attestation of each SBOM; "
+        "RELEASES.md has the `gh attestation verify` commands.\n\n"
         + (
             "To update a Mac from an earlier build, run this in a terminal. It checks the download's hash, "
             "signature and notarization before installing. Builds that check for updates themselves offer it in the window instead. If it answers \"up to date\" on an older build, install the DMG from this page.\n\n"

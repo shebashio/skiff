@@ -161,16 +161,9 @@ manual **Run workflow** button. Branch pushes exercise it before that merge.
    tags mark the draft as a prerelease. A failed platform blocks the draft.
 4. Download and validate installation, upgrades, and uninstall on supported
    operating systems. Verify `SHA256SUMS`, then publish the draft in GitHub.
-   Every download also has a build provenance attestation, which the draft
-   job verified before uploading. Anyone can check one; name the release
-   workflow and tag, or an attestation from any workflow or branch of the
-   repository would pass:
-
-   ```sh
-   gh attestation verify <file> --repo shebashio/skiff --limit 1000 \
-     --signer-workflow shebashio/skiff/.github/workflows/release.yml \
-     --source-ref refs/tags/v<version>
-   ```
+   Every download also has a build provenance attestation and an attestation
+   of each SBOM, which the draft job verified before uploading. See
+   [Verifying a download](#verifying-a-download).
 
 Re-running an interrupted draft upload replaces its assets; the pipeline refuses
 to modify an already published release. Windows Installer and the macOS bundle
@@ -184,3 +177,52 @@ hashes are embedded after all payload files have been assembled.
 Never use Kiri's feeds, signing identity, installer identity, or domain for a
 Skiff release. See [UPSTREAM.md](UPSTREAM.md) for the hosting-control decision
 behind the fork. Preserve all license notices and the matching kernel source.
+
+## Verifying a download
+
+Every file of a release is covered three ways, all signed through Sigstore
+with the release workflow's own identity (no long-lived key) and recorded in
+GitHub's attestations API:
+
+- **Build provenance** (SLSA v1): which workflow, tag and commit built it.
+- **CycloneDX SBOM** and **SPDX SBOM**: what it was built from. The same two
+  files are release downloads, `Skiff-<version>.cdx.json` and
+  `Skiff-<version>.spdx.json`.
+
+Check one with the GitHub CLI. Name the release workflow and the tag, or an
+attestation from any workflow or branch of the repository would pass:
+
+```sh
+# Provenance (the default predicate type)
+gh attestation verify <file> --repo shebashio/skiff --limit 1000 \
+  --signer-workflow shebashio/skiff/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version>
+
+# The SBOMs: add one of these (the SPDX type carries the document's
+# version, the `spdxVersion` in the .spdx.json file)
+  --predicate-type https://cyclonedx.org/bom
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Add `--format json` to read the attested SBOM or provenance itself.
+
+The SBOMs and their attestations start with the release after 0.1.1; earlier
+releases have build provenance only.
+
+The SBOM lists every crate in `Cargo.lock` (the dependencies of all
+platforms, so more than any one build links) and what
+[Syft](https://github.com/anchore/syft) finds inside the packaged builds: the
+bundled Docker Compose and Buildx with their Go modules, and the Docker CLI by
+name only, because its binary carries no module versions (NOTICE has its
+version). It does not list the guest kernel or the initramfs, which Syft
+cannot read; the kernel's version and source are in
+`Skiff-<version>-kernel-source.tar.xz`. Nor does it list tools Skiff downloads
+on first use instead of shipping. `scripts/release/sbom.sh` writes both files.
+
+Test builds are attested the same way, so the pipeline is exercised before a
+release depends on it: the release workflow's runs on `build/**` branches, and
+the native builds of pushed branches (`native-builds.yml`, whose SBOMs are the
+`skiff-native-sbom` artifact). Their attestations name their own workflow and
+branch, which is why the commands above pin the release workflow and the tag.
+Pull-request builds are not attested: a fork's run has no signing identity,
+and a pull request's code has not been reviewed yet.

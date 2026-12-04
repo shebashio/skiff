@@ -90,3 +90,8 @@ sharing-hosting decision described in [UPSTREAM.md](UPSTREAM.md).
 Original and third-party notices are retained in [NOTICE](NOTICE).
 The guest Linux kernel is GPL-2.0; see its [source offer](guest/kernel/SOURCE_OFFER.md).
 Skiff uses its own name, marks, application identities, and installation paths.
+
+Every release download has Sigstore-signed build provenance. Releases after
+0.1.1 also ship a software bill of materials in CycloneDX and SPDX, attested
+the same way.
+[Verifying a download](RELEASES.md#verifying-a-download) has the commands.
