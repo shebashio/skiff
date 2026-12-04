@@ -357,9 +357,12 @@ jobs:
   # with `gh attestation verify` (RELEASES.md has the commands). Each names
   # the workflow, ref and commit that built the file, so a test build's
   # attestation cannot pass for a release's: the draft job below and the
-  # documented commands require the release workflow and the tag.
+  # documented commands require the release workflow and the tag. That is why
+  # a test build run by hand on a tag (workflow_dispatch with a v* ref) is not
+  # attested: its attestations would name the tag.
   attest:
     name: Attest release downloads
+    if: needs.prepare.outputs.release == 'true' || startsWith(github.ref, 'refs/heads/')
     needs: [prepare, assemble]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -370,6 +373,7 @@ jobs:
       artifact-metadata: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      IS_RELEASE: ${{ needs.prepare.outputs.release }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -380,29 +384,44 @@ jobs:
         with:
           name: skiff-release-${{ needs.prepare.outputs.version }}
           path: dist
+      # LICENSE and NOTICE are the same bytes in every run. A release attests
+      # them; a test build does not, or every one would add three attestations
+      # to the same two digests until a verification's fetch limit left the
+      # newest out.
+      - name: List the files to attest
+        run: |
+          cd dist
+          if [[ "$IS_RELEASE" == true ]]; then
+            sha256sum -- * > "$RUNNER_TEMP/subjects.sha256"
+          else
+            find . -maxdepth 1 -type f ! -name LICENSE ! -name NOTICE -printf '%f\0' | sort -z | xargs -0 sha256sum -- > "$RUNNER_TEMP/subjects.sha256"
+          fi
+          wc -l < "$RUNNER_TEMP/subjects.sha256"
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/*
+          subject-checksums: ${{ runner.temp }}/subjects.sha256
       - name: Attest the CycloneDX SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/*
+          subject-checksums: ${{ runner.temp }}/subjects.sha256
           sbom-path: dist/Skiff-${{ needs.prepare.outputs.version }}.cdx.json
       - name: Attest the SPDX SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/*
+          subject-checksums: ${{ runner.temp }}/subjects.sha256
           sbom-path: dist/Skiff-${{ needs.prepare.outputs.version }}.spdx.json
       - name: Verify every attestation as a user would
-        run: bash scripts/release/verify-attestations.sh dist release.yml
+        run: bash scripts/release/verify-attestations.sh dist release.yml "$RUNNER_TEMP/subjects.sha256"
 
   draft:
     name: Create draft GitHub release
     if: needs.prepare.outputs.release == 'true'
     needs: [prepare, assemble, attest]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Verifying three attestations for each file takes about five minutes,
+    # before the installers are uploaded.
+    timeout-minutes: 25
     permissions:
       contents: write
       attestations: read

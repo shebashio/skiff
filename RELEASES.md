@@ -224,5 +224,8 @@ release depends on it: the release workflow's runs on `build/**` branches, and
 the native builds of pushed branches (`native-builds.yml`, whose SBOMs are the
 `skiff-native-sbom` artifact). Their attestations name their own workflow and
 branch, which is why the commands above pin the release workflow and the tag.
+For the same reason a test build started by hand on a release tag is not
+attested, and test builds do not attest `LICENSE` and `NOTICE`, which are the
+same bytes in every run.
 Pull-request builds are not attested: a fork's run has no signing identity,
 and a pull request's code has not been reviewed yet.
