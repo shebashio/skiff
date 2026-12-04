@@ -928,6 +928,12 @@ $D run -d --name ren alpine sleep 120 >/dev/null
 t rename "ren2" bash -c "$D rename ren ren2 && $D ps --format '{{.Names}}' --filter name=ren2"
 code rename-taken 1 bash -c "$D run -d --name ren3 alpine sleep 60 >/dev/null; $D rename ren2 ren3"
 $D rm -f ren3 >/dev/null
+# Nothing changed yet: an empty list and success, without the files and
+# mount points Skiff makes for its own mounts.
+t diff-unchanged "lines=0" bash -c "echo lines=\$($D diff ren2 | grep -c .)"
+code diff-unchanged-ok 0 $D diff ren2
+# Created and never started: no writable layer yet, so no changes either.
+t diff-never-started "created=ok" bash -c "$D create --name ren-new alpine >/dev/null && $D diff ren-new && echo created=ok; $D rm ren-new >/dev/null"
 t diff-added "A /added" bash -c "$D exec ren2 sh -c 'echo hi > /added; rm /etc/motd; echo c >> /etc/profile' && $D diff ren2"
 t diff-deleted "D /etc/motd" $D diff ren2
 t diff-changed "C /etc/profile" $D diff ren2

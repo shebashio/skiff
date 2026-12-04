@@ -490,7 +490,14 @@ fn layer_job(conn: &mut fs::File, spec: &CopySpec<'_>, paths: &Paths) -> io::Res
     // swap a directory for a link to `/` between our look and our read
     // (`docker diff`, `commit --pause=false`). Inside a chroot of the layer
     // that link leads back into the layer, as `enter` does for the others.
-    let c = sys::cstr(&paths.containers.join(spec.id).join("upper"))?;
+    let upper = paths.containers.join(spec.id).join("upper");
+    // A container that was created and never started has no writable layer
+    // yet, so nothing in it has changed: `docker diff` lists nothing, where
+    // the chroot below would fail with "No such file or directory".
+    if spec.op == copy_op::DIFF && matches!(fs::symlink_metadata(&upper), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+        return done(conn);
+    }
+    let c = sys::cstr(&upper)?;
     // SAFETY: valid NUL-terminated paths.
     unsafe {
         sys::check(libc::chroot(c.as_ptr()) as _, "chroot")?;
