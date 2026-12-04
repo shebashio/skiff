@@ -184,8 +184,13 @@ fn changes(engine: &Engine, key: &str) -> Result<Value, Error> {
     let (_stream, mut f) = layer_job(engine, key, skiff_proto::copy_op::DIFF)?;
     let mut text = String::new();
     f.read_to_string(&mut text)?;
-    let list: Vec<Value> = own_changes(&text).into_iter().map(|(kind, path)| json!({"Path": path, "Kind": kind})).collect();
-    Ok(if list.is_empty() { Value::Null } else { Value::Array(list) })
+    Ok(changes_json(&text))
+}
+
+/// The reply's body. An empty list for a container with no changes: `reply`
+/// answers a null with 204 and no body, which the docker CLI reads as "EOF".
+fn changes_json(text: &str) -> Value {
+    Value::Array(own_changes(text).into_iter().map(|(kind, path)| json!({"Path": path, "Kind": kind})).collect())
 }
 
 /// The files Skiff mounts over in every container. The mount needs a file to
@@ -702,7 +707,15 @@ fn events(req: &Request, engine: &Engine, w: &mut UnixStream) -> io::Result<Next
 
 #[cfg(test)]
 mod diff_tests {
-    use super::own_changes;
+    use super::{changes_json, own_changes};
+
+    #[test]
+    fn an_unchanged_container_answers_an_empty_list() {
+        // What a fresh container's guest reports: only Skiff's own mounts.
+        assert_eq!(changes_json("C /etc\nA /etc/resolv.conf\n").to_string(), "[]");
+        assert_eq!(changes_json("").to_string(), "[]");
+        assert_eq!(changes_json("A /root/new\n").to_string(), r#"[{"Kind":1,"Path":"/root/new"}]"#);
+    }
 
     #[test]
     fn diff_leaves_out_what_skiff_mounted() {
