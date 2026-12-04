@@ -18,6 +18,13 @@ the release notes unless they prefer not to be.
 Security fixes currently target the latest main branch. Update your checkout
 and rebuild before reporting; only signed macOS releases check for updates themselves (see RELEASES.md).
 
+## Verifying what you run
+
+Every release download has Sigstore-signed build provenance. Releases after
+0.1.1 also have a software bill of materials in CycloneDX and SPDX, attested
+the same way. See
+[Verifying a download](RELEASES.md#verifying-a-download).
+
 ## In scope
 
 - Escaping a container or the VM to the host (the Mac, Windows or the Linux

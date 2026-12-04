@@ -73,6 +73,29 @@ class ReleaseTests(unittest.TestCase):
             for name in names:
                 self.assertRegex(name, r"^[A-Za-z0-9_.-]+$")
 
+    def test_a_release_without_both_sboms_is_blocked(self):
+        self.assertIn("Skiff-1.2.3.cdx.json", expected("1.2.3"))
+        self.assertIn("Skiff-1.2.3.spdx.json", expected("1.2.3"))
+        for missing in ("Skiff-1.2.3.cdx.json", "Skiff-1.2.3.spdx.json"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.fixture(root)
+                (root / missing).unlink()
+                with self.assertRaisesRegex(ValueError, "missing"):
+                    collect(root, "1.2.3", "shebashio/skiff", "a" * 40, True)
+
+    def test_notes_name_the_sboms_and_the_attestations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.fixture(root)
+            collect(root, "1.2.3", "shebashio/skiff", "a" * 40, True)
+            notes = (root / "release-notes.md").read_text()
+            self.assertIn("Skiff-1.2.3.cdx.json", notes)
+            self.assertIn("Skiff-1.2.3.spdx.json", notes)
+            self.assertIn("gh attestation verify", notes)
+            names = {line.split("  ", 1)[1] for line in (root / "SHA256SUMS").read_text().splitlines()}
+            self.assertLessEqual({"Skiff-1.2.3.cdx.json", "Skiff-1.2.3.spdx.json"}, names)
+
     def test_missing_source_or_platform_blocks_release(self):
         for missing in ("Skiff-1.2.3-kernel-source.tar.xz", "Skiff-1.2.3-arm64.msi", "skiff_1.2.3_arm64.deb"):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as tmp:
