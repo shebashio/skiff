@@ -934,6 +934,7 @@ t diff-unchanged "lines=0" bash -c "echo lines=\$($D diff ren2 | grep -c .)"
 code diff-unchanged-ok 0 $D diff ren2
 # Created and never started: no writable layer yet, so no changes either.
 t diff-never-started "created=ok" bash -c "$D create --name ren-new alpine >/dev/null && $D diff ren-new && echo created=ok; $D rm ren-new >/dev/null"
+t commit-never-started "sha256:" bash -c "$D create --name ren-new2 alpine >/dev/null && $D commit ren-new2 skiff-test/never-started:1; $D rm ren-new2 >/dev/null; $D rmi skiff-test/never-started:1 >/dev/null"
 t diff-added "A /added" bash -c "$D exec ren2 sh -c 'echo hi > /added; rm /etc/motd; echo c >> /etc/profile' && $D diff ren2"
 t diff-deleted "D /etc/motd" $D diff ren2
 t diff-changed "C /etc/profile" $D diff ren2

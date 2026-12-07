@@ -38,8 +38,12 @@ done
 syft scan "dir:$stage" --quiet --source-name skiff --source-version "$version" \
   -o "cyclonedx-json=$dist/$name.cdx.json" -o "spdx-json=$dist/$name.spdx.json"
 # What Syft cannot read from the builds: the guest kernel, and the Docker
-# CLI's version.
-python3 "$(dirname "$0")/sbom_declared.py" . "$dist/$name.cdx.json" "$dist/$name.spdx.json"
+# CLI's version. Each is declared only when these builds ship it: the native
+# test archives hold neither.
+declare=()
+if find "$stage" -type f \( -path '*/guest/Image' -o -path '*/guest/bzImage' \) -print -quit | grep -q .; then declare+=(--kernel); fi
+if find "$stage" -type f \( -name docker -o -name docker.exe \) -print -quit | grep -q .; then declare+=(--docker-cli); fi
+python3 "$(dirname "$0")/sbom_declared.py" ${declare[@]+"${declare[@]}"} . "$dist/$name.cdx.json" "$dist/$name.spdx.json"
 # Both must hold the lockfile's crates, or the scan read nothing.
 python3 - "$dist/$name.cdx.json" "$dist/$name.spdx.json" <<'PY'
 import json, sys

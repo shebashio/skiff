@@ -492,10 +492,15 @@ fn layer_job(conn: &mut fs::File, spec: &CopySpec<'_>, paths: &Paths) -> io::Res
     // that link leads back into the layer, as `enter` does for the others.
     let upper = paths.containers.join(spec.id).join("upper");
     // A container that was created and never started has no writable layer
-    // yet, so nothing in it has changed: `docker diff` lists nothing, where
-    // the chroot below would fail with "No such file or directory".
-    if spec.op == copy_op::DIFF && matches!(fs::symlink_metadata(&upper), Err(e) if e.kind() == io::ErrorKind::NotFound) {
-        return done(conn);
+    // yet, so nothing in it has changed, where the chroot below would fail
+    // with "No such file or directory": `docker diff` lists nothing, and
+    // `docker commit` gets an empty layer.
+    if matches!(fs::symlink_metadata(&upper), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+        done(conn)?;
+        if spec.op == copy_op::DIFF {
+            return Ok(());
+        }
+        return tar::Builder::new(&mut *conn).finish();
     }
     let c = sys::cstr(&upper)?;
     // SAFETY: valid NUL-terminated paths.

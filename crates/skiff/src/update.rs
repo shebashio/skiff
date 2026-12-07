@@ -553,6 +553,21 @@ fn has_cpu(head: &[u8], want: u32) -> bool {
     }
 }
 
+/// A feed's notes for a terminal. They are the Markdown the window's What's
+/// new shows ("## New", "- **Sizes**: a `Size` column"): here the headings
+/// stand alone, the lines are indented under them, and the marks are gone.
+fn terminal_notes(notes: &str) -> String {
+    let mut out = String::new();
+    for line in notes.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let plain: String = line.replace("**", "").replace('`', "").chars().filter(|c| !c.is_control()).collect();
+        match plain.trim_start_matches('#') {
+            heading if heading.len() < plain.len() => out.push_str(&format!("\n{}:\n", heading.trim())),
+            item => out.push_str(&format!("  {}\n", item.trim())),
+        }
+    }
+    out
+}
+
 pub fn run(args: &[String]) -> io::Result<()> {
     // `skiff update --feed`: where this build looks, without asking it. The
     // release workflow reads it to be sure a release was built with its feed.
@@ -570,7 +585,8 @@ pub fn run(args: &[String]) -> io::Result<()> {
         println!("Skiff {current} is up to date");
         return Ok(());
     }
-    println!("Skiff {} is available (this is {current}){}", release.version, if release.notes.is_empty() { String::new() } else { format!(": {}", release.notes) });
+    println!("Skiff {} is available (this is {current})", release.version);
+    print!("{}", terminal_notes(&release.notes));
     if args.iter().any(|a| a == "--check") {
         return Ok(());
     }
@@ -597,7 +613,7 @@ fn bundle_version(plist: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Feed, Release, bundle_version, has_cpu, newer, newest_tag, pick_feed, runs_here};
+    use super::{Feed, Release, bundle_version, has_cpu, newer, newest_tag, pick_feed, runs_here, terminal_notes};
 
     #[test]
     fn compares_versions() {
@@ -691,6 +707,15 @@ mod tests {
         // This test binary itself.
         let me = std::fs::read(std::env::current_exe().unwrap()).unwrap();
         assert!(cfg!(not(target_os = "macos")) || runs_here(&me[..4096]));
+    }
+
+    #[test]
+    fn notes_are_plain_in_a_terminal() {
+        let notes = "## New\n- **Sizes**: a `Size` column.\n\n## Fixed\n- One thing.\n";
+        assert_eq!(terminal_notes(notes), "\nNew:\n  - Sizes: a Size column.\n\nFixed:\n  - One thing.\n");
+        assert_eq!(terminal_notes(""), "");
+        // A feed's text is shown as text: no escape sequences reach the terminal.
+        assert_eq!(terminal_notes("- a\x1b[31mred"), "  - a[31mred\n");
     }
 
     #[test]

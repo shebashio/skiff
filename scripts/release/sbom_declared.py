@@ -4,7 +4,9 @@ builds: the guest Linux kernel, and the version of the bundled Docker CLI
 (whose binary carries no module version). Both come from the files that pin
 them, so the SBOM cannot drift from what is built (standard library only).
 
-    sbom_declared.py ROOT CYCLONEDX.json SPDX.json
+    sbom_declared.py [--kernel] [--docker-cli] ROOT CYCLONEDX.json SPDX.json
+
+Each flag says the builds the SBOM describes ship that component.
 """
 import json
 import re
@@ -12,22 +14,42 @@ import sys
 from pathlib import Path
 
 
-def declared(root):
-    """What to add, read from the repository at `root`."""
-    kernel = re.search(r'^KVER="\$\{KVER:-([0-9][0-9.]*)\}"', (root / "guest/kernel/build.sh").read_text(), flags=re.M)
-    docker = re.search(r'^pub const DOCKER_CLI: \(&str, &str\) = \("([0-9][0-9.]*)"', (root / "crates/skiff/src/cli_pins.rs").read_text(), flags=re.M)
-    if not kernel or not docker:
-        raise ValueError("the kernel or Docker CLI version is no longer where sbom_declared.py reads it")
-    return [
-        {"id": "linux-kernel", "name": "linux", "version": kernel[1], "type": "operating-system", "license": "GPL-2.0-only",
-         "purl": f"pkg:generic/linux@{kernel[1]}", "cpe": f"cpe:2.3:o:linux:linux_kernel:{kernel[1]}:*:*:*:*:*:*:*",
-         "url": f"https://cdn.kernel.org/pub/linux/kernel/v{kernel[1].split('.')[0]}.x/linux-{kernel[1]}.tar.xz", "from": "guest/kernel/build.sh",
-         "about": "The guest kernel, built with Skiff's configuration and patches (guest/kernel)."},
-        {"id": "docker-cli", "name": "docker-cli", "version": docker[1], "type": "application", "license": "Apache-2.0",
-         "purl": f"pkg:golang/github.com/docker/cli@v{docker[1]}", "cpe": "",
-         "url": f"https://github.com/docker/cli/tree/v{docker[1]}", "from": "crates/skiff/src/cli_pins.rs",
-         "about": "The bundled docker command, an upstream build checked against a pinned SHA-256."},
-    ]
+def docker_versions(pins):
+    """Every Docker CLI version pinned, oldest first: each platform has its
+    own pin (Apple Silicon, Intel Mac, Linux, Windows, and the source that
+    Windows on ARM builds from), and they need not move together."""
+    found = set(re.findall(r'^pub const (?:[A-Z0-9_]+_)?DOCKER_CLI: \(&str, &str\) = \("([0-9][0-9.]*)"', pins, flags=re.M))
+    if source := re.search(r'^pub const WIN_ARM64_DOCKER_SRC: DockerSource = DockerSource \{\s*version: "([0-9][0-9.]*)"', pins, flags=re.M):
+        found.add(source[1])
+    return sorted(found, key=lambda v: tuple(map(int, v.split("."))))
+
+
+def declared(root, kernel=True, docker=True):
+    """What to add, read from the repository at `root`: the kernel and the
+    Docker CLI, each only when the builds ship it."""
+    items = []
+    if kernel:
+        found = re.search(r'^KVER="\$\{KVER:-([0-9][0-9.]*)\}"', (root / "guest/kernel/build.sh").read_text(), flags=re.M)
+        if not found:
+            raise ValueError("the kernel version is no longer where sbom_declared.py reads it")
+        v = found[1]
+        items.append(
+            {"id": "linux-kernel", "name": "linux", "version": v, "type": "operating-system", "license": "GPL-2.0-only",
+             "purl": f"pkg:generic/linux@{v}", "cpe": f"cpe:2.3:o:linux:linux_kernel:{v}:*:*:*:*:*:*:*",
+             "url": f"https://cdn.kernel.org/pub/linux/kernel/v{v.split('.')[0]}.x/linux-{v}.tar.xz", "from": "guest/kernel/build.sh",
+             "about": "The guest kernel, built with Skiff's configuration and patches (guest/kernel)."})
+    if docker:
+        versions = docker_versions((root / "crates/skiff/src/cli_pins.rs").read_text())
+        if not versions:
+            raise ValueError("the Docker CLI versions are no longer where sbom_declared.py reads them")
+        for v in versions:
+            # One version: the plain id. Platforms that differ each get theirs.
+            items.append(
+                {"id": "docker-cli" if len(versions) == 1 else f"docker-cli-{v}", "name": "docker-cli", "version": v, "type": "application", "license": "Apache-2.0",
+                 "purl": f"pkg:golang/github.com/docker/cli@v{v}", "cpe": "",
+                 "url": f"https://github.com/docker/cli/tree/v{v}", "from": "crates/skiff/src/cli_pins.rs",
+                 "about": "The bundled docker command, an upstream build checked against a pinned SHA-256."})
+    return items
 
 
 def add_cyclonedx(bom, items):
@@ -68,11 +90,12 @@ def add_spdx(doc, items):
 
 
 def main():
-    root, cdx, spdx = map(Path, sys.argv[1:4])
-    items = declared(root)
+    flags = {a for a in sys.argv[1:] if a.startswith("--")}
+    root, cdx, spdx = (Path(a) for a in sys.argv[1:] if not a.startswith("--"))
+    items = declared(root, kernel="--kernel" in flags, docker="--docker-cli" in flags)
     for path, add in ((cdx, add_cyclonedx), (spdx, add_spdx)):
         path.write_text(json.dumps(add(json.loads(path.read_text()), items), indent=1) + "\n")
-    print("declared: " + ", ".join(f"{i['name']} {i['version']}" for i in items))
+    print("declared: " + (", ".join(f"{i['name']} {i['version']}" for i in items) or "nothing (these builds ship neither)"))
 
 
 if __name__ == "__main__":

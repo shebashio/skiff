@@ -104,5 +104,36 @@ class NotesTest(unittest.TestCase):
             self.assertNotIn(absent, text)
 
 
+class DeclaredTest(unittest.TestCase):
+    PINS = ('pub const DOCKER_CLI: (&str, &str) = ("29.9.2", "aa");\n'
+            'pub const X86_DOCKER_CLI: (&str, &str) = ("29.9.2", "bb");\n'
+            'pub const LINUX_ARM64_DOCKER_CLI: (&str, &str) = ("29.9.2", "cc");\n'
+            'pub const COMPOSE: (&str, &str) = ("v5.6.1", "dd");\n'
+            'pub const WIN_ARM64_DOCKER_SRC: DockerSource = DockerSource {\n    version: "29.9.2",\n')
+
+    def test_every_platforms_docker_cli_pin_is_read(self):
+        from sbom_declared import docker_versions
+        self.assertEqual(docker_versions(self.PINS), ["29.9.2"])
+        # One platform moves ahead: both versions are in the SBOM.
+        self.assertEqual(docker_versions(self.PINS.replace('LINUX_ARM64_DOCKER_CLI: (&str, &str) = ("29.9.2"', 'LINUX_ARM64_DOCKER_CLI: (&str, &str) = ("29.10.0"')), ["29.9.2", "29.10.0"])
+        self.assertEqual(docker_versions(self.PINS.replace('version: "29.9.2"', 'version: "29.9.3"')), ["29.9.2", "29.9.3"])
+
+    def test_the_repositorys_pins_are_found_and_only_what_ships_is_declared(self):
+        from notes import ROOT
+        from sbom_declared import add_cyclonedx, add_spdx, declared
+        both = declared(ROOT)
+        self.assertEqual([i["name"] for i in both][0], "linux")
+        self.assertIn("docker-cli", [i["name"] for i in both])
+        self.assertEqual(declared(ROOT, kernel=False, docker=False), [])
+        self.assertEqual([i["name"] for i in declared(ROOT, kernel=False)], ["docker-cli"] * (len(both) - 1))
+        bom, doc = add_cyclonedx({}, both), add_spdx({"relationships": [{"relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-root"}]}, both)
+        self.assertEqual(len(bom["components"]), len(both))
+        self.assertEqual(len(doc["packages"]), len(both))
+        self.assertEqual(doc["relationships"][-1], {"spdxElementId": "SPDXRef-root", "relatedSpdxElement": doc["packages"][-1]["SPDXID"], "relationshipType": "CONTAINS"})
+        # Adding twice changes nothing.
+        self.assertEqual(len(add_cyclonedx(bom, both)["components"]), len(both))
+        self.assertEqual(len(add_spdx(doc, both)["packages"]), len(both))
+
+
 if __name__ == "__main__":
     unittest.main()
