@@ -8,14 +8,14 @@
 # stamped with VERSION if the builds were.
 #
 # What is listed: every crate in Cargo.lock (all platforms' dependencies, so
-# a superset of any one build's), and what Syft finds inside the packaged
-# builds themselves: the bundled Compose and Buildx with their Go modules,
-# and the Docker CLI by name only (its binary carries no module versions).
-# DEB, macOS and Windows archives are unpacked for that; RPM, DMG and MSI
-# carry the same files. What is not listed: the guest kernel and the
-# initramfs, which Syft cannot read (the kernel's source and version are in
-# the release's kernel-source archive), and anything Skiff downloads when it
-# is first used rather than ships.
+# a superset of any one build's; the guest's initramfs is one of them,
+# skiff-init, and nothing else); what Syft finds inside the packaged builds,
+# which is the bundled Compose and Buildx with their Go modules; and, from
+# the files that pin them (sbom_declared.py), the guest Linux kernel and the
+# bundled Docker CLI, which Syft cannot identify. DEB, macOS and Windows
+# archives are unpacked for the scan; RPM, DMG and MSI carry the same files.
+# What is not listed: anything Skiff downloads when it is first used rather
+# than ships.
 set -euo pipefail
 dist=${1:?usage: sbom.sh DIST VERSION [NAME]}
 version=${2:?usage: sbom.sh DIST VERSION [NAME]}
@@ -37,6 +37,13 @@ for f in "$dist"/*.zip; do
 done
 syft scan "dir:$stage" --quiet --source-name skiff --source-version "$version" \
   -o "cyclonedx-json=$dist/$name.cdx.json" -o "spdx-json=$dist/$name.spdx.json"
+# What Syft cannot read from the builds: the guest kernel, and the Docker
+# CLI's version. Each is declared only when these builds ship it: the native
+# test archives hold neither.
+declare=()
+if find "$stage" -type f \( -path '*/guest/Image' -o -path '*/guest/bzImage' \) -print -quit | grep -q .; then declare+=(--kernel); fi
+if find "$stage" -type f \( -name docker -o -name docker.exe \) -print -quit | grep -q .; then declare+=(--docker-cli); fi
+python3 "$(dirname "$0")/sbom_declared.py" ${declare[@]+"${declare[@]}"} . "$dist/$name.cdx.json" "$dist/$name.spdx.json"
 # Both must hold the lockfile's crates, or the scan read nothing.
 python3 - "$dist/$name.cdx.json" "$dist/$name.spdx.json" <<'PY'
 import json, sys

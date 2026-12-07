@@ -71,7 +71,7 @@ def expected(version):
     return files
 
 
-def collect(directory, version, repository, commit, signed):
+def collect(directory, version, repository, commit, signed, written="", changes=""):
     version_of("v" + version)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("invalid repository")
@@ -101,23 +101,8 @@ def collect(directory, version, repository, commit, signed):
     (directory / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     hashes["release-manifest.json"] = digest(directory / "release-manifest.json")
     (directory / "SHA256SUMS").write_text("".join(f"{value}  {name}\n" for name, value in sorted(hashes.items())))
-    signing = "Developer ID signed and notarized" if signed else "ad hoc signed; test build only"
-    (directory / "release-notes.md").write_text(
-        f"Skiff {version}\n\nBuilt from `{commit}`.\n\n"
-        f"- macOS: Apple Silicon and Intel DMG installers and update archives; {signing}.\n"
-        "- Windows: x64 and ARM64 MSI installers and portable bundles. These are currently unsigned (no Authenticode certificate is configured).\n"
-        "- Linux: x64 and ARM64 desktop and engine-only packages in DEB and RPM formats.\n"
-        "- SHA256SUMS, build manifest, license notices, and corresponding guest-kernel source are included.\n"
-        f"- Software bill of materials: `Skiff-{version}.cdx.json` (CycloneDX) and `Skiff-{version}.spdx.json` (SPDX).\n"
-        "- Every file has a Sigstore-signed build provenance attestation and an attestation of each SBOM; "
-        "RELEASES.md has the `gh attestation verify` commands.\n\n"
-        + (
-            "To update a Mac from an earlier build, run this in a terminal. It checks the download's hash, "
-            "signature and notarization before installing. Builds that check for updates themselves offer it in the window instead. If it answers \"up to date\" on an older build, install the DMG from this page.\n\n"
-            f"```sh\nSKIFF_UPDATE_URL={base}/latest-mac-$(uname -m).json ~/.skiff/bin/skiff update\n```\n\n"
-            if signed else ""
-        ) +
-        "Verify installation, upgrades, and removal before publishing this draft.\n")
+    from notes import render
+    (directory / "release-notes.md").write_text(render(version, repository, commit, signed, written, changes))
 
 
 def main():
@@ -133,13 +118,16 @@ def main():
     gathering.add_argument("repository")
     gathering.add_argument("commit")
     gathering.add_argument("--signed", action="store_true")
+    gathering.add_argument("--notes", type=Path, help="the release's written notes, docs/release-notes/<version>.md")
+    gathering.add_argument("--changes", type=Path, help="every change since the last release, from notes.py commits")
     args = parser.parse_args()
     if args.command == "version":
         print(version_of(args.tag))
     elif args.command == "stamp":
         stamp(args.root, args.version)
     else:
-        collect(args.directory, args.version, args.repository, args.commit, args.signed)
+        collect(args.directory, args.version, args.repository, args.commit, args.signed,
+                args.notes.read_text() if args.notes else "", args.changes.read_text() if args.changes else "")
 
 
 if __name__ == "__main__":

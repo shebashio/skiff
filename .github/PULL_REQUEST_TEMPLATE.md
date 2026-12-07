@@ -30,3 +30,4 @@ AI tools used to write this change: <!-- yes / no; if yes, which parts -->
 - [ ] I have at most 3 pull requests open on Skiff, this one included
 - [ ] `cargo fmt`, `cargo clippy` and the tests pass
 - [ ] It works on macOS, Windows and Linux, or the change only touches one of them
+- [ ] If people who use Skiff will notice it, it has a line in the next release's notes (`docs/release-notes/`)

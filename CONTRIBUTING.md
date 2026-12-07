@@ -65,6 +65,9 @@ Linux, build both with `cargo xtask linux` and run
 - Run `cargo fmt`, `cargo clippy` and the tests. After changing Rust
   dependencies or bundled tool versions, run `scripts/ci/notices.sh` and commit
   the updated NOTICE.
+- If people who use Skiff will notice the change, add a line to the next
+  release's notes in `docs/release-notes/` (its README says how). That file
+  is what the app and the release page show.
 - Sign your commits when possible. Contributions use the project's Apache-2.0 license; Skiff does not use upstream's separate CLA.
 
 Contributions are licensed under Apache-2.0, as described in LICENSE. See
